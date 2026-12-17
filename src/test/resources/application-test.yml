@@ -2,3 +2,13 @@
 logging:
   level:
     com.joako601.repopulse: DEBUG
+
+app:
+  webhook:
+    secret: test-webhook-secret
+    # Small limit so the 413 path can be tested without megabyte-sized fixtures.
+    max-payload-size: 64KB
+  inbox:
+    poll-interval: 100ms
+    backoff-base: 1s
+    backoff-max: 5s

@@ -35,7 +35,9 @@ dependencies {
     implementation(libs.spring.boot.starter.validation)
     implementation(libs.spring.boot.starter.actuator)
     implementation(libs.spring.modulith.starter.core)
+    implementation(libs.spring.modulith.starter.jpa)
     implementation(libs.flyway.postgresql)
+    implementation(libs.springdoc.webmvc.ui)
     runtimeOnly(libs.postgresql)
     runtimeOnly(libs.micrometer.prometheus)
     annotationProcessor(libs.spring.boot.configuration.processor)
@@ -73,7 +75,8 @@ tasks.bootJar {
 
 tasks.test {
     useJUnitPlatform()
-    jvmArgs("-javaagent:${mockitoAgent.asPath}")
+    // -Xshare:off: class data sharing is partially disabled anyway once an agent is attached.
+    jvmArgs("-javaagent:${mockitoAgent.asPath}", "-Xshare:off")
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

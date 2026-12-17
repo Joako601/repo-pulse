@@ -20,6 +20,11 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  modulith:
+    events:
+      # Completed publications are removed; the raw webhook stays in webhook_inbox for auditing.
+      completion-mode: delete
+      republish-outstanding-events-on-restart: true
 
 server:
   shutdown: graceful
@@ -36,3 +41,9 @@ management:
   observations:
     key-values:
       application: "@projectName@"
+
+app:
+  webhook:
+    # Required: the GitHub App's webhook secret. No default, so the app fails fast without it.
+    secret: ${GITHUB_WEBHOOK_SECRET}
+    max-payload-size: 5MB

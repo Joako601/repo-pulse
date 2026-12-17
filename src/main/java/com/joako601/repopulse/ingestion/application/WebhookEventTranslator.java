@@ -1,0 +1,181 @@
+package com.joako601.repopulse.ingestion.application;
+
+import com.joako601.repopulse.ingestion.domain.InboxEvent;
+import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived;
+import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived.Account;
+import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived.RepositorySummary;
+import com.joako601.repopulse.ingestion.events.PullRequestInfo;
+import com.joako601.repopulse.ingestion.events.PullRequestWebhookReceived;
+import com.joako601.repopulse.ingestion.events.RepositoryInfo;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Translates raw GitHub webhook JSON into the module's public domain events. This is the only place
+ * that knows GitHub's payload shapes; everything downstream works with typed events.
+ */
+@Component
+public class WebhookEventTranslator {
+
+    private final JsonMapper jsonMapper;
+
+    public WebhookEventTranslator(JsonMapper jsonMapper) {
+        this.jsonMapper = jsonMapper;
+    }
+
+    /**
+     * @return the domain event, or empty for event types this service does not handle
+     * @throws InvalidWebhookPayloadException if a handled event lacks required fields
+     */
+    public Optional<Object> translate(InboxEvent event) {
+        return switch (event.eventType()) {
+            case "pull_request" -> Optional.of(pullRequest(event, read(event)));
+            case "installation" -> Optional.of(installation(event, read(event)));
+            case "installation_repositories" -> Optional.of(installationRepositories(event, read(event)));
+            default -> Optional.empty();
+        };
+    }
+
+    private JsonNode read(InboxEvent event) {
+        try {
+            return jsonMapper.readTree(event.payloadJson());
+        } catch (JacksonException e) {
+            throw new InvalidWebhookPayloadException("Stored payload is not valid JSON", e);
+        }
+    }
+
+    private PullRequestWebhookReceived pullRequest(InboxEvent event, JsonNode root) {
+        JsonNode pr = required(root, "pull_request");
+        var pullRequest = new PullRequestInfo(
+                requiredLong(pr, "id"),
+                (int) requiredLong(pr, "number"),
+                requiredText(pr, "title"),
+                text(pr.path("user"), "login"),
+                requiredText(pr, "state"),
+                pr.path("draft").asBoolean(false),
+                pr.path("merged").asBoolean(false) || text(pr, "merged_at") != null,
+                integer(pr, "additions"),
+                integer(pr, "deletions"),
+                integer(pr, "changed_files"),
+                text(pr.path("head"), "sha"),
+                text(pr.path("base"), "ref"),
+                labels(pr),
+                requiredInstant(pr, "created_at"),
+                requiredInstant(pr, "updated_at"),
+                instant(pr, "merged_at"),
+                instant(pr, "closed_at"));
+        return new PullRequestWebhookReceived(
+                event.deliveryId(), requiredText(root, "action"), installationId(root),
+                repository(required(root, "repository")), pullRequest);
+    }
+
+    private InstallationWebhookReceived installation(InboxEvent event, JsonNode root) {
+        return new InstallationWebhookReceived(
+                event.deliveryId(), requiredText(root, "action"), installationId(root),
+                account(root), repositories(root.path("repositories")), List.of());
+    }
+
+    private InstallationWebhookReceived installationRepositories(InboxEvent event, JsonNode root) {
+        return new InstallationWebhookReceived(
+                event.deliveryId(), requiredText(root, "action"), installationId(root),
+                account(root),
+                repositories(root.path("repositories_added")),
+                repositories(root.path("repositories_removed")));
+    }
+
+    private static long installationId(JsonNode root) {
+        return requiredLong(required(root, "installation"), "id");
+    }
+
+    private static Account account(JsonNode root) {
+        JsonNode account = root.path("installation").path("account");
+        if (account.isMissingNode() || account.isNull()) {
+            return null;
+        }
+        return new Account(requiredLong(account, "id"), requiredText(account, "login"), text(account, "type"));
+    }
+
+    private static RepositoryInfo repository(JsonNode repo) {
+        return new RepositoryInfo(
+                requiredLong(repo, "id"),
+                requiredText(required(repo, "owner"), "login"),
+                requiredText(repo, "name"),
+                requiredText(repo, "full_name"),
+                repo.path("private").asBoolean(false),
+                text(repo, "default_branch"));
+    }
+
+    private static List<RepositorySummary> repositories(JsonNode array) {
+        List<RepositorySummary> result = new ArrayList<>();
+        if (array.isArray()) {
+            for (JsonNode repo : array) {
+                result.add(new RepositorySummary(
+                        requiredLong(repo, "id"), requiredText(repo, "full_name"), repo.path("private").asBoolean(false)));
+            }
+        }
+        return result;
+    }
+
+    private static List<String> labels(JsonNode pr) {
+        List<String> labels = new ArrayList<>();
+        for (JsonNode label : pr.path("labels")) {
+            label.path("name").stringValueOpt().ifPresent(labels::add);
+        }
+        return labels;
+    }
+
+    private static JsonNode required(JsonNode node, String field) {
+        JsonNode value = node.path(field);
+        if (value.isMissingNode() || value.isNull()) {
+            throw new InvalidWebhookPayloadException("Missing required field '" + field + "'");
+        }
+        return value;
+    }
+
+    private static String requiredText(JsonNode node, String field) {
+        return required(node, field).stringValueOpt()
+                .orElseThrow(() -> new InvalidWebhookPayloadException("Field '" + field + "' must be a string"));
+    }
+
+    private static long requiredLong(JsonNode node, String field) {
+        JsonNode value = required(node, field);
+        if (!value.isIntegralNumber()) {
+            throw new InvalidWebhookPayloadException("Field '" + field + "' must be an integer");
+        }
+        return value.longValue();
+    }
+
+    private static String text(JsonNode node, String field) {
+        return node.path(field).stringValueOpt().orElse(null);
+    }
+
+    private static Integer integer(JsonNode node, String field) {
+        OptionalInt value = node.path(field).intValueOpt();
+        return value.isPresent() ? value.getAsInt() : null;
+    }
+
+    private static Instant requiredInstant(JsonNode node, String field) {
+        return parseInstant(requiredText(node, field), field);
+    }
+
+    private static Instant instant(JsonNode node, String field) {
+        String value = text(node, field);
+        return value == null ? null : parseInstant(value, field);
+    }
+
+    private static Instant parseInstant(String value, String field) {
+        try {
+            return Instant.parse(value);
+        } catch (DateTimeParseException e) {
+            throw new InvalidWebhookPayloadException("Field '" + field + "' is not an ISO-8601 instant", e);
+        }
+    }
+}
