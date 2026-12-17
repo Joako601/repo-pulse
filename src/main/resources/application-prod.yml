@@ -1,0 +1,11 @@
+# Production: every connection setting and secret comes from the environment.
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+
+logging:
+  structured:
+    format:
+      console: ecs

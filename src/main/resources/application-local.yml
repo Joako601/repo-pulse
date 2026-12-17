@@ -1,0 +1,10 @@
+# Local development: Postgres from `docker compose up -d postgres`.
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/repopulse}
+    username: ${SPRING_DATASOURCE_USERNAME:repopulse}
+    password: ${SPRING_DATASOURCE_PASSWORD:repopulse}
+
+logging:
+  level:
+    com.joako601.repopulse: DEBUG

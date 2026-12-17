@@ -1,0 +1,4 @@
+# Test profile: the datasource comes from Testcontainers (@ServiceConnection).
+logging:
+  level:
+    com.joako601.repopulse: DEBUG

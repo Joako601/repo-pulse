@@ -1,0 +1,81 @@
+import org.apache.tools.ant.filters.ReplaceTokens
+
+plugins {
+    java
+    alias(libs.plugins.spring.boot)
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+// Mockito must be attached as a Java agent: JDK 21+ warns about (and will eventually block)
+// agents loaded dynamically at runtime.
+val mockitoAgent = configurations.create("mockitoAgent")
+
+dependencies {
+    // Gradle-native BOM import instead of the io.spring.dependency-management plugin.
+    val bootBom = platform(libs.spring.boot.bom)
+    val modulithBom = platform(libs.spring.modulith.bom)
+    implementation(bootBom)
+    implementation(modulithBom)
+    annotationProcessor(bootBom)
+    mockitoAgent(bootBom)
+
+    implementation(libs.spring.boot.starter.webmvc)
+    implementation(libs.spring.boot.starter.restclient)
+    implementation(libs.spring.boot.starter.data.jpa)
+    implementation(libs.spring.boot.starter.flyway)
+    implementation(libs.spring.boot.starter.validation)
+    implementation(libs.spring.boot.starter.actuator)
+    implementation(libs.spring.modulith.starter.core)
+    implementation(libs.flyway.postgresql)
+    runtimeOnly(libs.postgresql)
+    runtimeOnly(libs.micrometer.prometheus)
+    annotationProcessor(libs.spring.boot.configuration.processor)
+
+    testImplementation(libs.spring.boot.starter.webmvc.test)
+    testImplementation(libs.spring.boot.starter.data.jpa.test)
+    testImplementation(libs.spring.boot.testcontainers)
+    testImplementation(libs.spring.modulith.starter.test)
+    testImplementation(libs.spring.modulith.docs)
+    testImplementation(libs.testcontainers.junit.jupiter)
+    testImplementation(libs.testcontainers.postgresql)
+    testImplementation(libs.wiremock)
+    testImplementation(libs.awaitility)
+    testRuntimeOnly(libs.junit.platform.launcher)
+    mockitoAgent(libs.mockito.core) { isTransitive = false }
+}
+
+tasks.processResources {
+    // @projectName@ tokens (not ${...}) so Spring placeholders in YAML are left untouched.
+    val tokens = mapOf("projectName" to project.name)
+    inputs.properties(tokens)
+    filesMatching("application*.yml") {
+        filter<ReplaceTokens>("tokens" to tokens)
+    }
+}
+
+tasks.jar {
+    // Only the executable boot jar is needed; avoids two jars in build/libs.
+    enabled = false
+}
+
+tasks.bootJar {
+    archiveFileName = "app.jar"
+}
+
+tasks.test {
+    useJUnitPlatform()
+    jvmArgs("-javaagent:${mockitoAgent.asPath}")
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
