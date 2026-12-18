@@ -5,6 +5,18 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
 
+# Operational endpoints listen on a separate port that must not be reachable from the internet.
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+
+# No public API documentation in production.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
 logging:
   structured:
     format:

@@ -23,7 +23,7 @@ postgresql = { module = "org.postgresql:postgresql" }
 micrometer-prometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
 spring-modulith-starter-core = { module = "org.springframework.modulith:spring-modulith-starter-core" }
 spring-modulith-starter-jpa = { module = "org.springframework.modulith:spring-modulith-starter-jpa" }
-spring-modulith-starter-insight = { module = "org.springframework.modulith:spring-modulith-starter-insight" }
+spring-modulith-actuator = { module = "org.springframework.modulith:spring-modulith-actuator" }
 springdoc-webmvc-ui = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
 
 # Test

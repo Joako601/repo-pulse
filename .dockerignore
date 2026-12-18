@@ -1,0 +1,9 @@
+# Allow-list: nothing enters the build context unless named here, so secrets cannot leak in.
+*
+!gradlew
+!gradle
+!settings.gradle.kts
+!build.gradle.kts
+!gradle.properties
+!src
+src/test

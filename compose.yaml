@@ -1,0 +1,43 @@
+# Local environment: `docker compose up --build`.
+# Only the database (to run the app from Gradle or the IDE): `docker compose up -d postgres`.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: repopulse
+      POSTGRES_USER: repopulse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-repopulse}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # PostgreSQL 18 images keep data in a versioned subdirectory, so mount the parent.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U repopulse -d repopulse"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/repopulse
+      SPRING_DATASOURCE_USERNAME: repopulse
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-repopulse}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      - "127.0.0.1:${MANAGEMENT_HOST_PORT:-8081}:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres-data:

@@ -41,6 +41,7 @@ dependencies {
     implementation(libs.spring.graphql)
     runtimeOnly(libs.postgresql)
     runtimeOnly(libs.micrometer.prometheus)
+    runtimeOnly(libs.spring.modulith.actuator)
     annotationProcessor(libs.spring.boot.configuration.processor)
 
     testImplementation(libs.spring.boot.starter.webmvc.test)
@@ -82,4 +83,11 @@ tasks.test {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+}
+
+// Lets the Docker build cache all jars in a layer before copying the sources.
+tasks.register("downloadDependencies") {
+    description = "Resolves the jars needed to build the application."
+    val jars = files(configurations.runtimeClasspath, configurations.compileClasspath, configurations.annotationProcessor)
+    doLast { logger.lifecycle("Resolved ${jars.files.size} jars") }
 }

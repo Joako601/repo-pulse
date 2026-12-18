@@ -5,6 +5,11 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:repopulse}
     password: ${SPRING_DATASOURCE_PASSWORD:repopulse}
 
+# Same layout as production: operational endpoints on their own port.
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+
 logging:
   level:
     com.joako601.repopulse: DEBUG
