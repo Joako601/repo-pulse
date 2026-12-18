@@ -64,6 +64,47 @@ class CatalogSyncIntegrationTest extends IntegrationTest {
     }
 
     @Test
+    void reviewIsStoredAndKeepsPullRequestSize() {
+        deliver("pull_request", GitHubPayloads.pullRequest("opened", GitHubPayloads.pr()));
+        // The pull request inside a review webhook has no line counts; they must not be erased.
+        deliver("pull_request_review", GitHubPayloads.review("submitted",
+                GitHubPayloads.pr().withUpdatedAt("2026-12-01T11:00:00Z"), 900, "hubot", "User", "approved",
+                "2026-12-01T11:00:00Z"));
+
+        assertThat(catalog.findPullRequest(GitHubPayloads.REPOSITORY_ID, 7)).hasValueSatisfying(pr -> {
+            assertThat(pr.additions()).isEqualTo(20);
+            assertThat(pr.deletions()).isEqualTo(5);
+            assertThat(pr.changedFiles()).isEqualTo(3);
+            assertThat(pr.gitHubUpdatedAt()).isEqualTo(Instant.parse("2026-12-01T11:00:00Z"));
+        });
+        assertThat(jdbc.sql("select reviewer_login || ' ' || state from github_pull_request_review where id = 900")
+                .query(String.class).single()).isEqualTo("hubot APPROVED");
+    }
+
+    @Test
+    void dismissedReviewStaysDismissedWhenAnOlderEventArrivesLate() {
+        var pr = GitHubPayloads.pr();
+        deliver("pull_request_review", GitHubPayloads.review("dismissed", pr, 900, "hubot", "User", "dismissed",
+                "2026-12-01T11:00:00Z"));
+        deliver("pull_request_review", GitHubPayloads.review("submitted", pr, 900, "hubot", "User", "approved",
+                "2026-12-01T11:00:00Z"));
+
+        assertThat(jdbc.sql("select state from github_pull_request_review where id = 900")
+                .query(String.class).single()).isEqualTo("DISMISSED");
+    }
+
+    @Test
+    void keepsTheFirstTimeThePullRequestWasReadyForReview() {
+        deliver("pull_request", GitHubPayloads.pullRequest("ready_for_review",
+                GitHubPayloads.pr().withUpdatedAt("2026-12-01T12:00:00Z")));
+        deliver("pull_request", GitHubPayloads.pullRequest("ready_for_review",
+                GitHubPayloads.pr().withUpdatedAt("2026-12-03T12:00:00Z")));
+
+        assertThat(jdbc.sql("select ready_for_review_at = '2026-12-01T12:00:00Z' from github_pull_request")
+                .query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
     void tracksInstallationLifecycle() {
         postWebhook("installation", UUID.randomUUID().toString(), GitHubPayloads.installation("created"));
 
@@ -79,6 +120,12 @@ class CatalogSyncIntegrationTest extends IntegrationTest {
         await().atMost(TIMEOUT).until(() -> !repositoryActive());
         assertThat(jdbc.sql("select deleted_at is not null from github_installation where id = :id")
                 .param("id", GitHubPayloads.INSTALLATION_ID).query(Boolean.class).single()).isTrue();
+    }
+
+    private void deliver(String eventType, String payload) {
+        String delivery = UUID.randomUUID().toString();
+        postWebhook(eventType, delivery, payload);
+        await().atMost(TIMEOUT).until(() -> "PROCESSED".equals(inboxStatus(delivery)) && pendingPublications() == 0);
     }
 
     private boolean repositoryActive() {

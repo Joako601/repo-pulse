@@ -2,14 +2,19 @@ package com.joako601.repopulse.github.application;
 
 import com.joako601.repopulse.github.domain.Installation;
 import com.joako601.repopulse.github.domain.PullRequest;
+import com.joako601.repopulse.github.domain.PullRequestReview;
 import com.joako601.repopulse.github.domain.PullRequestState;
 import com.joako601.repopulse.github.domain.Repository;
+import com.joako601.repopulse.github.domain.ReviewState;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived.RepositorySummary;
 import com.joako601.repopulse.ingestion.events.PullRequestInfo;
+import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived;
 import com.joako601.repopulse.ingestion.events.PullRequestWebhookReceived;
 import com.joako601.repopulse.ingestion.events.RepositoryInfo;
 import java.time.Clock;
+import java.util.List;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.modulith.events.ApplicationModuleListener;
@@ -25,10 +30,12 @@ public class CatalogSyncService {
     private static final Logger log = LoggerFactory.getLogger(CatalogSyncService.class);
 
     private final CatalogStore store;
+    private final HistorySyncStore historySync;
     private final Clock clock;
 
-    public CatalogSyncService(CatalogStore store, Clock clock) {
+    public CatalogSyncService(CatalogStore store, HistorySyncStore historySync, Clock clock) {
         this.store = store;
+        this.historySync = historySync;
         this.clock = clock;
     }
 
@@ -41,6 +48,24 @@ public class CatalogSyncService {
             log.debug("Skipped stale pull request event {} for {}#{}", event.deliveryId(),
                     event.repository().fullName(), event.pullRequest().number());
         }
+        if (event.hasAction("ready_for_review")) {
+            store.recordReadyForReview(event.pullRequest().id(), event.pullRequest().updatedAt());
+        }
+    }
+
+    @ApplicationModuleListener
+    void on(PullRequestReviewWebhookReceived event) {
+        var review = event.review();
+        Optional<ReviewState> state = ReviewState.of(review.state());
+        if (state.isEmpty()) {
+            log.warn("Ignored review {} with unknown state", event.deliveryId());
+            return;
+        }
+        store.saveInstallation(Installation.idOnly(event.installationId()));
+        store.saveRepository(toRepository(event.installationId(), event.repository()));
+        store.savePullRequestIfNewer(toPullRequest(event.repository().id(), event.pullRequest()));
+        store.saveReview(new PullRequestReview(review.id(), event.pullRequest().id(), review.reviewerLogin(),
+                review.reviewerIsBot(), state.get(), review.submittedAt()));
     }
 
     @ApplicationModuleListener
@@ -52,9 +77,17 @@ public class CatalogSyncService {
                 : new Installation(installationId, account.id(), account.login(), account.type()));
 
         switch (event.action()) {
-            case "deleted" -> store.markInstallationDeleted(installationId, clock.instant());
+            case "deleted" -> {
+                store.markInstallationDeleted(installationId, clock.instant());
+                historySync.resetInstallation(installationId);
+            }
             case "suspend" -> store.markInstallationSuspended(installationId, clock.instant());
-            case "unsuspend", "created", "new_permissions_accepted" -> store.markInstallationActive(installationId);
+            case "unsuspend" -> {
+                store.markInstallationActive(installationId);
+                // No webhooks arrived while suspended: import again what was missed.
+                historySync.resetInstallation(installationId);
+            }
+            case "created", "new_permissions_accepted" -> store.markInstallationActive(installationId);
             default -> {
                 // "added" / "removed" (installation_repositories): handled through the lists below
             }
@@ -65,7 +98,9 @@ public class CatalogSyncService {
                         repo.isPrivate(), null));
             }
         }
-        store.deactivateRepositories(event.repositoriesRemoved().stream().map(RepositorySummary::id).toList());
+        List<Long> removed = event.repositoriesRemoved().stream().map(RepositorySummary::id).toList();
+        store.deactivateRepositories(removed);
+        historySync.reset(removed);
         log.info("Installation {} {}: +{} / -{} repositories", installationId, event.action(),
                 event.repositoriesAdded().size(), event.repositoriesRemoved().size());
     }

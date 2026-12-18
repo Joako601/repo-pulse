@@ -5,9 +5,7 @@ import org.springframework.graphql.client.HttpSyncGraphQlClient;
 import org.springframework.http.HttpHeaders;
 
 /**
- * Hands out GraphQL clients authenticated as a given installation. Prepared for phase 2 (history
- * sync and metrics, where GraphQL fetches PRs with reviews in far fewer requests than REST); no
- * phase 1 feature uses it yet.
+ * Hands out GraphQL clients authenticated as a given installation.
  */
 public class GitHubGraphQlClientFactory {
 

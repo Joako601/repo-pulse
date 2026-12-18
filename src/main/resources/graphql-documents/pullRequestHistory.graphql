@@ -1,0 +1,49 @@
+query pullRequestHistory($owner: String!, $name: String!, $pageSize: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    # By update rather than creation: an old pull request merged recently must be found too.
+    pullRequests(first: $pageSize, after: $cursor, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      nodes {
+        fullDatabaseId
+        number
+        title
+        author {
+          __typename
+          login
+        }
+        state
+        isDraft
+        additions
+        deletions
+        changedFiles
+        headRefOid
+        baseRefName
+        createdAt
+        updatedAt
+        mergedAt
+        closedAt
+        timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], first: 1) {
+          nodes {
+            ... on ReadyForReviewEvent {
+              createdAt
+            }
+          }
+        }
+        reviews(first: 100, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) {
+          nodes {
+            fullDatabaseId
+            author {
+              __typename
+              login
+            }
+            state
+            submittedAt
+          }
+        }
+      }
+    }
+  }
+}

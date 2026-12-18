@@ -12,13 +12,13 @@ have no independent scaling needs. Without enforced boundaries a monolith tends 
 ## Decision
 
 Build one deployable application split into modules, one per top-level package: `shared`,
-`ingestion`, `github` and `labeling`. Spring Modulith enforces the boundaries:
+`ingestion`, `github`, `labeling` and `metrics`. Spring Modulith enforces the boundaries:
 
 - Each module declares its allowed dependencies in `package-info.java`.
 - Only a module's base package and its named interfaces (e.g. `ingestion::events`) are visible to
   others.
-- Modules react to each other through domain events. The one direct call is `labeling` using the
-  public `GitHubApi` port.
+- Modules react to each other through domain events. The only direct calls are to the public ports of
+  `github`: `labeling` uses `GitHubApi` and `metrics` uses `PullRequestCatalog`.
 - `ModularityTests` fails the build on any violation or cycle.
 
 It is a single Gradle project: separate subprojects would add build ceremony without adding

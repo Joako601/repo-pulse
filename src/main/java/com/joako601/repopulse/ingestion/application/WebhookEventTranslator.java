@@ -5,6 +5,8 @@ import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived.Account;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived.RepositorySummary;
 import com.joako601.repopulse.ingestion.events.PullRequestInfo;
+import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived;
+import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived.Review;
 import com.joako601.repopulse.ingestion.events.PullRequestWebhookReceived;
 import com.joako601.repopulse.ingestion.events.RepositoryInfo;
 import java.time.Instant;
@@ -38,6 +40,7 @@ public class WebhookEventTranslator {
     public Optional<Object> translate(InboxEvent event) {
         return switch (event.eventType()) {
             case "pull_request" -> Optional.of(pullRequest(event, read(event)));
+            case "pull_request_review" -> Optional.of(pullRequestReview(event, read(event)));
             case "installation" -> Optional.of(installation(event, read(event)));
             case "installation_repositories" -> Optional.of(installationRepositories(event, read(event)));
             default -> Optional.empty();
@@ -53,8 +56,27 @@ public class WebhookEventTranslator {
     }
 
     private PullRequestWebhookReceived pullRequest(InboxEvent event, JsonNode root) {
-        JsonNode pr = required(root, "pull_request");
-        var pullRequest = new PullRequestInfo(
+        PullRequestInfo pullRequest = pullRequestInfo(required(root, "pull_request"));
+        return new PullRequestWebhookReceived(
+                event.deliveryId(), requiredText(root, "action"), installationId(root),
+                repository(required(root, "repository")), pullRequest);
+    }
+
+    private PullRequestReviewWebhookReceived pullRequestReview(InboxEvent event, JsonNode root) {
+        JsonNode review = required(root, "review");
+        return new PullRequestReviewWebhookReceived(
+                event.deliveryId(), requiredText(root, "action"), installationId(root),
+                repository(required(root, "repository")), pullRequestInfo(required(root, "pull_request")),
+                new Review(
+                        requiredLong(review, "id"),
+                        text(review.path("user"), "login"),
+                        "Bot".equals(text(review.path("user"), "type")),
+                        requiredText(review, "state"),
+                        requiredInstant(review, "submitted_at")));
+    }
+
+    private static PullRequestInfo pullRequestInfo(JsonNode pr) {
+        return new PullRequestInfo(
                 requiredLong(pr, "id"),
                 (int) requiredLong(pr, "number"),
                 requiredText(pr, "title"),
@@ -72,9 +94,6 @@ public class WebhookEventTranslator {
                 requiredInstant(pr, "updated_at"),
                 instant(pr, "merged_at"),
                 instant(pr, "closed_at"));
-        return new PullRequestWebhookReceived(
-                event.deliveryId(), requiredText(root, "action"), installationId(root),
-                repository(required(root, "repository")), pullRequest);
     }
 
     private InstallationWebhookReceived installation(InboxEvent event, JsonNode root) {

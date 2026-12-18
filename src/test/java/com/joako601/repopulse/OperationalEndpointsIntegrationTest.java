@@ -24,8 +24,9 @@ class OperationalEndpointsIntegrationTest extends IntegrationTest {
 
     @Test
     void doesNotExposeSensitiveEndpoints() {
-        assertThat(mvc.get().uri("/actuator/env")).hasStatus(HttpStatus.NOT_FOUND);
-        assertThat(mvc.get().uri("/actuator/heapdump")).hasStatus(HttpStatus.NOT_FOUND);
+        // Not exposed, so they are like any other unknown path: denied.
+        assertThat(mvc.get().uri("/actuator/env")).hasStatus(HttpStatus.UNAUTHORIZED);
+        assertThat(mvc.get().uri("/actuator/heapdump")).hasStatus(HttpStatus.UNAUTHORIZED);
     }
 
     @Test

@@ -1,7 +1,7 @@
 package com.joako601.repopulse.shared.events;
 
+import com.joako601.repopulse.shared.ExponentialBackoff;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,11 +29,13 @@ class FailedEventResubmitter {
 
     private final FailedEventPublications failedPublications;
     private final EventRetryProperties properties;
+    private final ExponentialBackoff backoff;
     private final Clock clock;
 
     FailedEventResubmitter(FailedEventPublications failedPublications, EventRetryProperties properties, Clock clock) {
         this.failedPublications = failedPublications;
         this.properties = properties;
+        this.backoff = new ExponentialBackoff(properties.backoffBase(), properties.backoffMax());
         this.clock = clock;
     }
 
@@ -64,12 +66,6 @@ class FailedEventResubmitter {
         if (attempts >= properties.maxAttempts()) {
             return false;
         }
-        return !now.isBefore(publication.getLastPublicationDate().plus(backoff(attempts)));
-    }
-
-    Duration backoff(int attempts) {
-        int exponent = Math.min(attempts - 1, 30);
-        Duration delay = properties.backoffBase().multipliedBy(1L << exponent);
-        return delay.compareTo(properties.backoffMax()) > 0 ? properties.backoffMax() : delay;
+        return !now.isBefore(publication.getLastPublicationDate().plus(backoff.delayAfter(attempts)));
     }
 }

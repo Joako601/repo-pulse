@@ -27,13 +27,6 @@ class RetryPolicyTest {
     }
 
     @Test
-    void doesNotOverflowForHugeAttemptCounts() {
-        var generous = new RetryPolicy(Integer.MAX_VALUE, Duration.ofSeconds(1), Duration.ofHours(1));
-
-        assertThat(generous.delayAfter(1_000)).isEqualTo(Duration.ofHours(1));
-    }
-
-    @Test
     void rejectsInvalidConfiguration() {
         assertThatIllegalArgumentException().isThrownBy(() -> new RetryPolicy(0, Duration.ofSeconds(1), Duration.ofSeconds(1)));
         assertThatIllegalArgumentException().isThrownBy(() -> new RetryPolicy(3, Duration.ZERO, Duration.ofSeconds(1)));

@@ -1,8 +1,8 @@
 package com.joako601.repopulse.ingestion.domain;
 
+import com.joako601.repopulse.shared.ExponentialBackoff;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -15,11 +15,7 @@ public record RetryPolicy(int maxAttempts, Duration baseDelay, Duration maxDelay
         if (maxAttempts < 1) {
             throw new IllegalArgumentException("maxAttempts must be at least 1");
         }
-        Objects.requireNonNull(baseDelay, "baseDelay");
-        Objects.requireNonNull(maxDelay, "maxDelay");
-        if (baseDelay.isNegative() || baseDelay.isZero() || maxDelay.compareTo(baseDelay) < 0) {
-            throw new IllegalArgumentException("Require 0 < baseDelay <= maxDelay");
-        }
+        new ExponentialBackoff(baseDelay, maxDelay); // validates both
     }
 
     /**
@@ -33,13 +29,6 @@ public record RetryPolicy(int maxAttempts, Duration baseDelay, Duration maxDelay
         if (failedAttempts >= maxAttempts) {
             return Optional.empty();
         }
-        return Optional.of(now.plus(delayAfter(failedAttempts)));
-    }
-
-    Duration delayAfter(int failedAttempts) {
-        // Cap the exponent first so the shift cannot overflow for large attempt counts.
-        int exponent = Math.min(failedAttempts - 1, 30);
-        Duration delay = baseDelay.multipliedBy(1L << exponent);
-        return delay.compareTo(maxDelay) > 0 ? maxDelay : delay;
+        return Optional.of(now.plus(new ExponentialBackoff(baseDelay, maxDelay).delayAfter(failedAttempts)));
     }
 }

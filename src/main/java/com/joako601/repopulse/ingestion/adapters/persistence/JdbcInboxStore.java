@@ -111,6 +111,21 @@ class JdbcInboxStore implements InboxStore {
                 .update();
     }
 
+    @Override
+    public int deleteFinishedBefore(Instant threshold, int limit) {
+        return jdbc.sql("""
+                        delete from webhook_inbox
+                        where id in (
+                            select id from webhook_inbox
+                            where status in ('PROCESSED', 'IGNORED') and processed_at < :threshold
+                            limit :limit
+                        )
+                        """)
+                .param("threshold", utc(threshold))
+                .param("limit", limit)
+                .update();
+    }
+
     private static OffsetDateTime utc(Instant instant) {
         return instant.atOffset(ZoneOffset.UTC);
     }

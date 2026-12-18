@@ -4,6 +4,7 @@ import com.joako601.repopulse.ingestion.domain.RetryPolicy;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
+import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
@@ -17,6 +18,9 @@ import org.springframework.validation.annotation.Validated;
  * @param maxAttempts   attempts before an event is left as permanently failed
  * @param backoffBase   delay after the first failure; doubles on each further failure
  * @param backoffMax    upper bound for the retry delay
+ * @param retention     how long processed webhooks are kept. At least the 3 days in which GitHub allows
+ *                      redelivering them, or a redelivery would no longer be recognized as a duplicate
+ * @param cleanupInterval pause between deletions of expired webhooks
  */
 @Validated
 @ConfigurationProperties("app.inbox")
@@ -26,7 +30,9 @@ public record InboxProperties(
         @Min(1) @DefaultValue("50") int batchSize,
         @Min(1) @DefaultValue("5") int maxAttempts,
         @NotNull @DefaultValue("10s") Duration backoffBase,
-        @NotNull @DefaultValue("15m") Duration backoffMax) {
+        @NotNull @DefaultValue("15m") Duration backoffMax,
+        @NotNull @DurationMin(days = 3) @DefaultValue("30d") Duration retention,
+        @NotNull @DefaultValue("1h") Duration cleanupInterval) {
 
     public RetryPolicy retryPolicy() {
         return new RetryPolicy(maxAttempts, backoffBase, backoffMax);

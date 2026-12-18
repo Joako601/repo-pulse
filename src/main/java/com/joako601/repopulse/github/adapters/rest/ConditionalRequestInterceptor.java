@@ -1,7 +1,6 @@
 package com.joako601.repopulse.github.adapters.rest;
 
 import io.micrometer.core.instrument.MeterRegistry;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.LinkedHashMap;
@@ -10,7 +9,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.ClientHttpRequestExecution;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.ClientHttpResponse;
@@ -110,36 +108,6 @@ public final class ConditionalRequestInterceptor implements ClientHttpRequestInt
     private record CachedResponse(String etag, HttpHeaders headers, byte[] body) {
         ClientHttpResponse toResponse() {
             return new BufferedResponse(HttpStatus.OK, headers, body);
-        }
-    }
-
-    /** A fully buffered response, replayable from the cache. */
-    private record BufferedResponse(HttpStatusCode status, HttpHeaders headers, byte[] bytes)
-            implements ClientHttpResponse {
-
-        @Override
-        public HttpStatusCode getStatusCode() {
-            return status;
-        }
-
-        @Override
-        public String getStatusText() {
-            return status instanceof HttpStatus known ? known.getReasonPhrase() : "";
-        }
-
-        @Override
-        public HttpHeaders getHeaders() {
-            return headers;
-        }
-
-        @Override
-        public InputStream getBody() {
-            return new ByteArrayInputStream(bytes);
-        }
-
-        @Override
-        public void close() {
-            // nothing to release
         }
     }
 }

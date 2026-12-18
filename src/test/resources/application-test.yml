@@ -4,6 +4,9 @@ logging:
     com.joako601.repopulse: DEBUG
 
 app:
+  api:
+    # SHA-256 of "test-api-key"
+    keys: test-client:4c806362b613f7496abf284146efd31da90e4b16169fe001841ca17290f427c4
   webhook:
     secret: test-webhook-secret
     # Small limit so the 413 path can be tested without megabyte-sized fixtures.
@@ -16,3 +19,7 @@ app:
     interval: 300ms
     backoff-base: 200ms
     backoff-max: 1s
+  history:
+    # Tests run the import step by step instead of racing with the scheduler.
+    enabled: false
+    page-size: 2

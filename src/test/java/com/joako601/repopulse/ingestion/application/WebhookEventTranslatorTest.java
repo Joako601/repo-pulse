@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.joako601.repopulse.ingestion.domain.InboxEvent;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived;
+import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived;
 import com.joako601.repopulse.ingestion.events.PullRequestWebhookReceived;
 import com.joako601.repopulse.support.GitHubPayloads;
 import java.time.Instant;
@@ -47,6 +48,22 @@ class WebhookEventTranslatorTest {
         assertThat(event).get().isInstanceOfSatisfying(PullRequestWebhookReceived.class, e -> {
             assertThat(e.pullRequest().merged()).isTrue();
             assertThat(e.pullRequest().mergedAt()).isEqualTo(Instant.parse("2026-12-02T09:00:00Z"));
+        });
+    }
+
+    @Test
+    void translatesReviewEvent() {
+        String payload = GitHubPayloads.review("submitted", GitHubPayloads.pr(), 900, "lint-bot[bot]", "Bot",
+                "changes_requested", "2026-12-01T11:00:00Z");
+
+        var event = translator.translate(inbox("pull_request_review", payload));
+
+        assertThat(event).get().isInstanceOfSatisfying(PullRequestReviewWebhookReceived.class, e -> {
+            assertThat(e.action()).isEqualTo("submitted");
+            assertThat(e.pullRequest().number()).isEqualTo(7);
+            assertThat(e.pullRequest().additions()).isNull();
+            assertThat(e.review()).isEqualTo(new PullRequestReviewWebhookReceived.Review(900, "lint-bot[bot]", true,
+                    "changes_requested", Instant.parse("2026-12-01T11:00:00Z")));
         });
     }
 

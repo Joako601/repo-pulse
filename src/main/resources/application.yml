@@ -58,6 +58,9 @@ management:
       application: "@projectName@"
 
 app:
+  api:
+    # name:sha256 of each client's key, separated by commas. Without any, the REST API rejects everyone.
+    keys: ${API_KEYS:}
   webhook:
     # Required: the GitHub App's webhook secret. No default, so the app fails fast without it.
     secret: ${GITHUB_WEBHOOK_SECRET}

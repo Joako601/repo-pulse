@@ -5,10 +5,13 @@ import com.joako601.repopulse.github.adapters.auth.AppJwtSigner;
 import com.joako601.repopulse.github.adapters.auth.InstallationTokenProvider;
 import com.joako601.repopulse.github.adapters.auth.PemPrivateKeyLoader;
 import com.joako601.repopulse.github.adapters.graphql.GitHubGraphQlClientFactory;
+import com.joako601.repopulse.github.adapters.graphql.GraphQlPullRequestHistory;
 import com.joako601.repopulse.github.adapters.rest.ConditionalRequestInterceptor;
 import com.joako601.repopulse.github.adapters.rest.GitHubRestClients;
+import com.joako601.repopulse.github.adapters.rest.GraphQlErrorInterceptor;
 import com.joako601.repopulse.github.adapters.rest.RateLimitInterceptor;
 import com.joako601.repopulse.github.adapters.rest.RestGitHubApi;
+import com.joako601.repopulse.github.application.PullRequestHistory;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -18,7 +21,6 @@ import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.graphql.client.HttpSyncGraphQlClient;
-import org.springframework.http.HttpHeaders;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
@@ -61,13 +63,21 @@ class GitHubClientConfiguration {
 
     @Bean
     GitHubGraphQlClientFactory gitHubGraphQlClientFactory(RestClient.Builder restClientBuilder,
-            GitHubProperties properties, RateLimitInterceptor rateLimitInterceptor, InstallationTokenProvider tokens) {
-        HttpSyncGraphQlClient baseClient = HttpSyncGraphQlClient.builder(restClientBuilder.clone()
-                        .defaultHeader(HttpHeaders.USER_AGENT, properties.userAgent())
-                        .requestInterceptor(rateLimitInterceptor))
+            GitHubProperties properties, RateLimitInterceptor rateLimitInterceptor, InstallationTokenProvider tokens,
+            Clock clock) {
+        HttpSyncGraphQlClient baseClient = HttpSyncGraphQlClient.builder(
+                        GitHubRestClients.base(restClientBuilder, properties, rateLimitInterceptor, clock)
+                                // Outermost, so the quota is recorded before a rejection is raised.
+                                .requestInterceptors(interceptors ->
+                                        interceptors.addFirst(new GraphQlErrorInterceptor(clock))))
                 .url(properties.graphqlUrl())
                 .build();
         return new GitHubGraphQlClientFactory(baseClient, tokens);
+    }
+
+    @Bean
+    PullRequestHistory pullRequestHistory(GitHubGraphQlClientFactory clients) {
+        return new GraphQlPullRequestHistory(clients);
     }
 
     private static String readPem(GitHubProperties properties) {

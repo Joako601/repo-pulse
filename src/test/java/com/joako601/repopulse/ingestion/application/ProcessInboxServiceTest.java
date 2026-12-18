@@ -36,7 +36,8 @@ class ProcessInboxServiceTest {
             new WebhookEventTranslator(JsonMapper.builder().build()),
             publisher,
             new DirectTransactionTemplate(),
-            new InboxProperties(true, Duration.ofSeconds(1), 10, 3, Duration.ofSeconds(10), Duration.ofMinutes(1)),
+            new InboxProperties(true, Duration.ofSeconds(1), 10, 3, Duration.ofSeconds(10), Duration.ofMinutes(1),
+                    Duration.ofDays(30), Duration.ofHours(1)),
             Clock.fixed(NOW, ZoneOffset.UTC),
             new SimpleMeterRegistry());
 
@@ -132,6 +133,11 @@ class ProcessInboxServiceTest {
     }
 
     static class InMemoryInboxStore implements InboxStore {
+
+        @Override
+        public int deleteFinishedBefore(Instant threshold, int limit) {
+            throw new UnsupportedOperationException();
+        }
 
         static class Row {
             final InboxEvent event;

@@ -35,4 +35,5 @@ No message broker: PostgreSQL is already required and the expected volume is far
 - Delivery to listeners is at least once, so every listener must be idempotent.
 - Several instances can run the worker at the same time.
 - Polling adds up to one second of latency.
-- `webhook_inbox` grows without limit. A retention job is pending.
+- Processed webhooks are deleted after 30 days. Failed ones are kept, with their payload, until
+  someone looks into them.

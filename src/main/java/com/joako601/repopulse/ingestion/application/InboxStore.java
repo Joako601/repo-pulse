@@ -32,4 +32,11 @@ public interface InboxStore {
      * Only applies while the row is still pending or failed, so it never overwrites a success.
      */
     void markFailed(long id, int attempts, Instant nextAttemptAt, String error);
+
+    /**
+     * Deletes up to {@code limit} processed or ignored webhooks that finished before the given moment.
+     *
+     * @return how many were deleted
+     */
+    int deleteFinishedBefore(Instant threshold, int limit);
 }

@@ -2,6 +2,7 @@ package com.joako601.repopulse.github.application;
 
 import com.joako601.repopulse.github.domain.Installation;
 import com.joako601.repopulse.github.domain.PullRequest;
+import com.joako601.repopulse.github.domain.PullRequestReview;
 import com.joako601.repopulse.github.domain.Repository;
 import java.time.Instant;
 import java.util.Collection;
@@ -29,11 +30,18 @@ public interface CatalogStore {
     void deactivateRepositories(Collection<Long> repositoryIds);
 
     /**
-     * Inserts or updates the pull request unless the stored copy is newer.
+     * Inserts or updates the pull request unless the stored copy is newer. Line and file counts that
+     * are null (some webhooks omit them) keep their stored value.
      *
      * @return {@code true} if the row was written, {@code false} if the stored state was newer
      */
     boolean savePullRequestIfNewer(PullRequest pullRequest);
+
+    /** Records when the pull request stopped being a draft, keeping the earliest moment reported. */
+    void recordReadyForReview(long pullRequestId, Instant at);
+
+    /** Inserts or updates the review. A dismissed review stays dismissed, whatever arrives later. */
+    void saveReview(PullRequestReview review);
 
     Optional<Installation> findInstallation(long id);
 

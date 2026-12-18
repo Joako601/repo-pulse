@@ -65,6 +65,29 @@ public final class GitHubPayloads {
         return JSON.writeValueAsString(root);
     }
 
+    /**
+     * A {@code pull_request_review} webhook. As in GitHub's real payload, its pull request has no
+     * {@code merged}, {@code additions}, {@code deletions} or {@code changed_files}.
+     */
+    public static String review(String action, Pr pr, long reviewId, String reviewer, String userType, String state,
+            String submittedAt) {
+        ObjectNode root = JSON.createObjectNode();
+        root.put("action", action);
+        ObjectNode review = root.putObject("review");
+        review.put("id", reviewId);
+        review.put("body", "Review text that must not be stored");
+        review.put("state", state);
+        review.put("submitted_at", submittedAt);
+        review.set("user", JSON.createObjectNode().put("login", reviewer).put("id", 2).put("type", userType));
+        ObjectNode pullRequest = pullRequestNode(pr);
+        pullRequest.remove(List.of("merged", "additions", "deletions", "changed_files"));
+        root.set("pull_request", pullRequest);
+        root.set("repository", repositoryNode());
+        root.set("installation", JSON.createObjectNode().put("id", INSTALLATION_ID).put("node_id", "MDIz"));
+        root.set("sender", JSON.createObjectNode().put("login", reviewer).put("id", 2));
+        return JSON.writeValueAsString(root);
+    }
+
     public static ObjectNode pullRequestNode(Pr pr) {
         ObjectNode node = JSON.createObjectNode();
         node.put("id", pr.id());

@@ -3,6 +3,7 @@ package com.joako601.repopulse.github.adapters.persistence;
 import com.joako601.repopulse.github.application.CatalogStore;
 import com.joako601.repopulse.github.domain.Installation;
 import com.joako601.repopulse.github.domain.PullRequest;
+import com.joako601.repopulse.github.domain.PullRequestReview;
 import com.joako601.repopulse.github.domain.Repository;
 import java.sql.Types;
 import java.time.Instant;
@@ -132,9 +133,9 @@ class CatalogPersistenceAdapter implements CatalogStore {
                             author_login  = excluded.author_login,
                             state         = excluded.state,
                             draft         = excluded.draft,
-                            additions     = excluded.additions,
-                            deletions     = excluded.deletions,
-                            changed_files = excluded.changed_files,
+                            additions     = coalesce(excluded.additions, github_pull_request.additions),
+                            deletions     = coalesce(excluded.deletions, github_pull_request.deletions),
+                            changed_files = coalesce(excluded.changed_files, github_pull_request.changed_files),
                             head_sha      = excluded.head_sha,
                             base_ref      = excluded.base_ref,
                             merged_at     = excluded.merged_at,
@@ -161,6 +162,41 @@ class CatalogPersistenceAdapter implements CatalogStore {
                 .param("ghUpdatedAt", utc(pr.gitHubUpdatedAt()))
                 .update();
         return written == 1;
+    }
+
+    @Override
+    public void recordReadyForReview(long pullRequestId, Instant at) {
+        // least() ignores nulls, so this also sets the first value.
+        jdbc.sql("""
+                        update github_pull_request
+                        set ready_for_review_at = least(ready_for_review_at, :at), updated_at = now()
+                        where id = :id
+                        """)
+                .param("at", utc(at))
+                .param("id", pullRequestId)
+                .update();
+    }
+
+    @Override
+    public void saveReview(PullRequestReview review) {
+        jdbc.sql("""
+                        insert into github_pull_request_review
+                            (id, pull_request_id, reviewer_login, reviewer_is_bot, state, submitted_at)
+                        values (:id, :pullRequestId, :reviewerLogin, :reviewerIsBot, :state, :submittedAt)
+                        on conflict (id) do update set
+                            reviewer_login  = excluded.reviewer_login,
+                            reviewer_is_bot = excluded.reviewer_is_bot,
+                            state           = excluded.state,
+                            updated_at      = now()
+                        where github_pull_request_review.state <> 'DISMISSED'
+                        """)
+                .param("id", review.id())
+                .param("pullRequestId", review.pullRequestId())
+                .param("reviewerLogin", review.reviewerLogin(), Types.VARCHAR)
+                .param("reviewerIsBot", review.reviewerIsBot())
+                .param("state", review.state().name())
+                .param("submittedAt", utc(review.submittedAt()))
+                .update();
     }
 
     @Override
