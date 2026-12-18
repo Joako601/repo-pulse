@@ -1,6 +1,11 @@
 package com.joako601.repopulse.support;
 
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
+import static org.awaitility.Awaitility.await;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
 import com.joako601.repopulse.TestcontainersConfiguration;
+import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -9,19 +14,39 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /**
- * Base class for integration tests: real PostgreSQL (Testcontainers) and the full application
- * context. Every subclass shares one cached context, so keep the configuration here, not in
- * subclasses.
+ * Base class for integration tests: real PostgreSQL (Testcontainers), GitHub simulated by WireMock
+ * and the full application context. Every subclass shares one cached context, so keep the
+ * configuration here, not in subclasses.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import({ TestcontainersConfiguration.class, PublishedEvents.class })
 public abstract class IntegrationTest {
+
+    public static final long APP_ID = 123456L;
+
+    /** Simulated GitHub API, one per test JVM (started before the Spring context needs its URL). */
+    protected static final WireMockServer GITHUB = new WireMockServer(wireMockConfig().dynamicPort().http2PlainDisabled(true));
+
+    static {
+        GITHUB.start();
+        Runtime.getRuntime().addShutdownHook(new Thread(GITHUB::stop));
+    }
+
+    @DynamicPropertySource
+    static void gitHubProperties(DynamicPropertyRegistry registry) {
+        registry.add("app.github.api-url", GITHUB::baseUrl);
+        registry.add("app.github.graphql-url", () -> GITHUB.baseUrl() + "/graphql");
+        registry.add("app.github.app-id", () -> String.valueOf(APP_ID));
+        registry.add("app.github.private-key", TestKeys::pkcs1Pem);
+    }
 
     @Autowired
     protected MockMvcTester mvc;
@@ -34,12 +59,28 @@ public abstract class IntegrationTest {
 
     @BeforeEach
     void resetState() {
+        awaitBackgroundWork();
+        GITHUB.resetAll();
+        GitHubStubs.defaults(GITHUB);
         publishedEvents.clear();
         jdbc.sql("""
                 truncate table webhook_inbox, event_publication,
                     github_pull_request, github_repository, github_installation
                 restart identity cascade
                 """).update();
+    }
+
+    /**
+     * Waits for the inbox worker and module listeners to finish what the previous test started.
+     * Truncating underneath them would deadlock or leak their effects into the next test.
+     */
+    private void awaitBackgroundWork() {
+        await("background work of the previous test").atMost(Duration.ofSeconds(15)).until(() ->
+                jdbc.sql("""
+                        select (select count(*) from webhook_inbox
+                                where status = 'PENDING' or (status = 'FAILED' and next_attempt_at < 'infinity'))
+                             + (select count(*) from event_publication)
+                        """).query(Integer.class).single() == 0);
     }
 
     /** Posts a webhook signed with the test secret. */

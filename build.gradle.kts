@@ -38,6 +38,7 @@ dependencies {
     implementation(libs.spring.modulith.starter.jpa)
     implementation(libs.flyway.postgresql)
     implementation(libs.springdoc.webmvc.ui)
+    implementation(libs.spring.graphql)
     runtimeOnly(libs.postgresql)
     runtimeOnly(libs.micrometer.prometheus)
     annotationProcessor(libs.spring.boot.configuration.processor)

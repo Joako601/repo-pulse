@@ -12,3 +12,7 @@ app:
     poll-interval: 100ms
     backoff-base: 1s
     backoff-max: 5s
+  events:
+    interval: 300ms
+    backoff-base: 200ms
+    backoff-max: 1s

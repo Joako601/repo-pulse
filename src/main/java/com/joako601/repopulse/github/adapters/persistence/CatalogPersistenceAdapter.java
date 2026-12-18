@@ -1,0 +1,190 @@
+package com.joako601.repopulse.github.adapters.persistence;
+
+import com.joako601.repopulse.github.application.CatalogStore;
+import com.joako601.repopulse.github.domain.Installation;
+import com.joako601.repopulse.github.domain.PullRequest;
+import com.joako601.repopulse.github.domain.Repository;
+import java.sql.Types;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.Optional;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+
+/**
+ * Catalog persistence. Writes are single SQL upserts ({@code INSERT ... ON CONFLICT}) so concurrent
+ * or redelivered events cannot produce duplicate-key errors, and stale pull request events are
+ * discarded atomically by comparing GitHub's {@code updated_at}. Reads use the JPA entities.
+ */
+@Component
+class CatalogPersistenceAdapter implements CatalogStore {
+
+    private final JdbcClient jdbc;
+    private final InstallationJpaRepository installations;
+    private final RepositoryJpaRepository repositories;
+    private final PullRequestJpaRepository pullRequests;
+
+    CatalogPersistenceAdapter(JdbcClient jdbc, InstallationJpaRepository installations,
+            RepositoryJpaRepository repositories, PullRequestJpaRepository pullRequests) {
+        this.jdbc = jdbc;
+        this.installations = installations;
+        this.repositories = repositories;
+        this.pullRequests = pullRequests;
+    }
+
+    @Override
+    public void saveInstallation(Installation installation) {
+        jdbc.sql("""
+                        insert into github_installation (id, account_id, account_login, account_type)
+                        values (:id, :accountId, :accountLogin, :accountType)
+                        on conflict (id) do update set
+                            account_id    = coalesce(excluded.account_id, github_installation.account_id),
+                            account_login = coalesce(excluded.account_login, github_installation.account_login),
+                            account_type  = coalesce(excluded.account_type, github_installation.account_type),
+                            updated_at    = now()
+                        """)
+                .param("id", installation.id())
+                .param("accountId", installation.accountId(), Types.BIGINT)
+                .param("accountLogin", installation.accountLogin(), Types.VARCHAR)
+                .param("accountType", installation.accountType(), Types.VARCHAR)
+                .update();
+    }
+
+    @Override
+    public void markInstallationSuspended(long installationId, Instant at) {
+        jdbc.sql("update github_installation set suspended_at = :at, updated_at = now() where id = :id")
+                .param("at", utc(at))
+                .param("id", installationId)
+                .update();
+    }
+
+    @Override
+    public void markInstallationActive(long installationId) {
+        jdbc.sql("""
+                        update github_installation
+                        set suspended_at = null, deleted_at = null, updated_at = now()
+                        where id = :id
+                        """)
+                .param("id", installationId)
+                .update();
+    }
+
+    @Override
+    public void markInstallationDeleted(long installationId, Instant at) {
+        jdbc.sql("update github_installation set deleted_at = :at, updated_at = now() where id = :id")
+                .param("at", utc(at))
+                .param("id", installationId)
+                .update();
+        jdbc.sql("update github_repository set active = false, updated_at = now() where installation_id = :id")
+                .param("id", installationId)
+                .update();
+    }
+
+    @Override
+    public void saveRepository(Repository repository) {
+        jdbc.sql("""
+                        insert into github_repository
+                            (id, installation_id, owner, name, full_name, private, default_branch, active)
+                        values (:id, :installationId, :owner, :name, :fullName, :private, :defaultBranch, true)
+                        on conflict (id) do update set
+                            installation_id = excluded.installation_id,
+                            owner           = excluded.owner,
+                            name            = excluded.name,
+                            full_name       = excluded.full_name,
+                            private         = excluded.private,
+                            default_branch  = coalesce(excluded.default_branch, github_repository.default_branch),
+                            active          = true,
+                            updated_at      = now()
+                        """)
+                .param("id", repository.id())
+                .param("installationId", repository.installationId())
+                .param("owner", repository.owner())
+                .param("name", repository.name())
+                .param("fullName", repository.fullName())
+                .param("private", repository.isPrivate())
+                .param("defaultBranch", repository.defaultBranch(), Types.VARCHAR)
+                .update();
+    }
+
+    @Override
+    public void deactivateRepositories(Collection<Long> repositoryIds) {
+        if (repositoryIds.isEmpty()) {
+            return;
+        }
+        jdbc.sql("update github_repository set active = false, updated_at = now() where id in (:ids)")
+                .param("ids", repositoryIds)
+                .update();
+    }
+
+    @Override
+    public boolean savePullRequestIfNewer(PullRequest pr) {
+        int written = jdbc.sql("""
+                        insert into github_pull_request
+                            (id, repository_id, number, title, author_login, state, draft, additions, deletions,
+                             changed_files, head_sha, base_ref, opened_at, merged_at, closed_at, gh_updated_at)
+                        values
+                            (:id, :repositoryId, :number, :title, :authorLogin, :state, :draft, :additions, :deletions,
+                             :changedFiles, :headSha, :baseRef, :openedAt, :mergedAt, :closedAt, :ghUpdatedAt)
+                        on conflict (id) do update set
+                            title         = excluded.title,
+                            author_login  = excluded.author_login,
+                            state         = excluded.state,
+                            draft         = excluded.draft,
+                            additions     = excluded.additions,
+                            deletions     = excluded.deletions,
+                            changed_files = excluded.changed_files,
+                            head_sha      = excluded.head_sha,
+                            base_ref      = excluded.base_ref,
+                            merged_at     = excluded.merged_at,
+                            closed_at     = excluded.closed_at,
+                            gh_updated_at = excluded.gh_updated_at,
+                            updated_at    = now()
+                        where github_pull_request.gh_updated_at <= excluded.gh_updated_at
+                        """)
+                .param("id", pr.id())
+                .param("repositoryId", pr.repositoryId())
+                .param("number", pr.number())
+                .param("title", pr.title())
+                .param("authorLogin", pr.authorLogin(), Types.VARCHAR)
+                .param("state", pr.state().name())
+                .param("draft", pr.draft())
+                .param("additions", pr.additions(), Types.INTEGER)
+                .param("deletions", pr.deletions(), Types.INTEGER)
+                .param("changedFiles", pr.changedFiles(), Types.INTEGER)
+                .param("headSha", pr.headSha(), Types.VARCHAR)
+                .param("baseRef", pr.baseRef(), Types.VARCHAR)
+                .param("openedAt", utc(pr.openedAt()))
+                .param("mergedAt", utc(pr.mergedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("closedAt", utc(pr.closedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("ghUpdatedAt", utc(pr.gitHubUpdatedAt()))
+                .update();
+        return written == 1;
+    }
+
+    @Override
+    public Optional<Installation> findInstallation(long id) {
+        return installations.findById(id).map(e ->
+                new Installation(e.getId(), e.getAccountId(), e.getAccountLogin(), e.getAccountType()));
+    }
+
+    @Override
+    public Optional<Repository> findRepository(long id) {
+        return repositories.findById(id).map(e -> new Repository(e.getId(),
+                e.getInstallationId() == null ? 0 : e.getInstallationId(),
+                e.getOwner(), e.getName(), e.isPrivate(), e.getDefaultBranch()));
+    }
+
+    @Override
+    public Optional<PullRequest> findPullRequest(long repositoryId, int number) {
+        return pullRequests.findByRepositoryIdAndNumber(repositoryId, number).map(e -> new PullRequest(
+                e.getId(), e.getRepositoryId(), e.getNumber(), e.getTitle(), e.getAuthorLogin(), e.getState(),
+                e.isDraft(), e.getAdditions(), e.getDeletions(), e.getChangedFiles(), e.getHeadSha(),
+                e.getBaseRef(), e.getOpenedAt(), e.getMergedAt(), e.getClosedAt(), e.getGitHubUpdatedAt()));
+    }
+
+    private static OffsetDateTime utc(Instant instant) {
+        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
+    }
+}

@@ -7,6 +7,11 @@ spring:
   threads:
     virtual:
       enabled: true
+  task:
+    execution:
+      simple:
+        # Virtual threads are unbounded by default; cap concurrent module listeners.
+        concurrency-limit: 16
   jpa:
     open-in-view: false
     hibernate:
@@ -20,11 +25,21 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  http:
+    clients:
+      connect-timeout: 5s
+      read-timeout: 30s
   modulith:
     events:
       # Completed publications are removed; the raw webhook stays in webhook_inbox for auditing.
       completion-mode: delete
       republish-outstanding-events-on-restart: true
+      # Publications stuck this long (e.g. the instance died mid-listener) are marked failed, so
+      # the resubmission job picks them up.
+      staleness:
+        published: 10m
+        processing: 10m
+        resubmitted: 10m
 
 server:
   shutdown: graceful
@@ -47,3 +62,12 @@ app:
     # Required: the GitHub App's webhook secret. No default, so the app fails fast without it.
     secret: ${GITHUB_WEBHOOK_SECRET}
     max-payload-size: 5MB
+  github:
+    # App ID or Client ID of the GitHub App.
+    app-id: ${GITHUB_APP_ID}
+    # Exactly one of these: the PEM content, or a path to the .pem file.
+    private-key: ${GITHUB_APP_PRIVATE_KEY:}
+    private-key-path: ${GITHUB_APP_PRIVATE_KEY_PATH:}
+    api-url: ${GITHUB_API_URL:https://api.github.com}
+    graphql-url: ${GITHUB_GRAPHQL_URL:https://api.github.com/graphql}
+    user-agent: "@projectName@"
