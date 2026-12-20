@@ -83,6 +83,8 @@ class GraphQlPullRequestHistoryTest {
             assertThat(pr.repositoryId()).isEqualTo(1001);
             assertThat(pr.state()).isEqualTo(PullRequestState.MERGED);
             assertThat(pr.additions()).isEqualTo(30);
+            assertThat(pr.mergeCommitSha()).isEqualTo("merge-7");
+            assertThat(pr.breakingChange()).isTrue();
             assertThat(pr.mergedAt()).isEqualTo(Instant.parse("2026-11-03T10:00:00Z"));
             assertThat(entry.readyForReviewAt()).isEqualTo(Instant.parse("2026-11-01T15:00:00Z"));
             assertThat(entry.reviews()).hasSize(2);

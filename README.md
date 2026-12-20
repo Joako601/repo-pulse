@@ -6,8 +6,10 @@ time and acts on them.
 - **Labels** every pull request by type, size and breaking changes.
 - **Measures** how pull requests flow through each repository: time to merge, time to first review,
   sizes and more, through a [REST API](#metrics-api).
+- **Writes** the changelog of what is not released yet and keeps a [draft release](#changelogs-and-releases)
+  with it, ready for you to publish.
 
-**Planned:** changelogs and releases, and a health dashboard per repository.
+**Planned:** a health dashboard per repository.
 
 ## Labels
 
@@ -19,6 +21,33 @@ time and acts on them.
 
 Labels are created in the repository if missing and updated when the pull request changes. Labels
 added by people are never touched.
+
+## Changelogs and releases
+
+In the repositories you list in `RELEASES_REPOSITORIES`, every merge into the main branch updates a
+draft release with the notes and the next version. **You review it and publish it on GitHub**, which
+creates the tag; the next merge starts a new draft.
+
+| Merged since the last version | Next version | In `0.x` |
+|---|---|---|
+| Any breaking change | `2.0.0` | `0.5.0` |
+| Otherwise, any `feat` | `1.5.0` | `0.5.0` |
+| Anything else | `1.4.3` | `0.4.3` |
+
+(From `1.4.2` and `0.4.2`.) The last version is the highest tag such as `v1.4.2` or `1.4.2`; without
+any, the first one is `v0.1.0`.
+
+You can edit the draft. Text outside the two HTML comments around the generated notes is kept, and so
+is a version or name you change. Delete the comments and the App leaves that draft alone.
+
+Any repository where the App is installed, listed or not, can be queried through the API, with a
+[key](#metrics-api):
+
+```bash
+API=http://localhost:8080/api/v1/repositories
+curl -H "Authorization: Bearer $KEY" "$API/OWNER/REPO/changelog"
+curl -H "Authorization: Bearer $KEY" -H "Accept: text/markdown" "$API/OWNER/REPO/changelog"
+```
 
 ## Architecture
 
@@ -37,13 +66,17 @@ flowchart LR
         subgraph github
             CATALOG[Catalog sync]
             HISTORY[History import]
-            API["GitHubApi: tokens, rate limit, ETag"]
+            API["API clients: tokens, rate limit, ETag"]
         end
         subgraph labeling
             LABELER[Labeling rules]
         end
         subgraph metrics
-            METRICS["GET /api/v1/repositories/..."]
+            METRICS["GET .../metrics/pull-requests"]
+        end
+        subgraph changelog
+            CHANGELOG["GET .../changelog"]
+            DRAFTS[Draft release updates]
         end
     end
 
@@ -59,12 +92,18 @@ flowchart LR
     EVENTS -- "async" --> CATALOG
     EVENTS -- "async" --> LABELER
     CATALOG --> TABLES
+    CATALOG -- "pull request merged" --> DRAFTS
     LABELER --> API
+    CHANGELOG --> API
+    DRAFTS --> API
     API -- "REST" --> GH
     HISTORY -- "GraphQL" --> GH
     HISTORY --> TABLES
     TABLES --> METRICS
+    TABLES --> CHANGELOG
+    TABLES --> DRAFTS
     CLIENT[API client] -- "API key" --> METRICS
+    CLIENT -- "API key" --> CHANGELOG
 ```
 
 - **Nothing is lost:** a webhook is stored before it is acknowledged. Failures are retried with
@@ -79,6 +118,7 @@ flowchart LR
 | `github` | App authentication, API clients, history import, and stored repositories, pull requests and reviews |
 | `labeling` | Labeling rules and their application |
 | `metrics` | Pull request metrics and their REST API |
+| `changelog` | Release notes, next version, their REST API and draft releases |
 | `shared` | API keys, clock, scheduling, event retries and common types |
 
 Inside each module: `domain` (plain Java), `application` (use cases) and `adapters`.
@@ -92,10 +132,16 @@ Inside each module: `domain` (plain Java), `application` (use cases) and `adapte
 4. **Repository permissions:**
    - Pull requests: Read and write
    - Issues: Read and write (labels belong to the issues API)
+   - Contents: Read and write, for [changelogs and releases](#changelogs-and-releases). GitHub has no
+     narrower permission for releases: this one also allows changing code, which the App never does.
+     Read-only is enough to query changelogs without drafts; without it, everything else works
    - Metadata: Read-only
 5. **Subscribe to events:** Pull request and Pull request review. Installation events arrive without subscribing.
 6. Create the App, note its **App ID** and generate a **private key**, which downloads a `.pem` file.
-7. **Install App** on the repositories you want to label.
+7. **Install App** on the repositories you want to use it with.
+
+If you add a permission later, each installation has to accept it: GitHub shows the request in
+**Settings → Applications → Configure**.
 
 ## Run it locally
 
@@ -208,13 +254,14 @@ Secrets are read only from the environment.
 | `GITHUB_APP_PRIVATE_KEY` | One of the two | Private key as PEM text (`\n` is accepted for line breaks) |
 | `GITHUB_APP_PRIVATE_KEY_PATH` | One of the two | Path to the `.pem` file |
 | `API_KEYS` | For the API | `name:sha256` of each client's key, separated by commas |
+| `RELEASES_REPOSITORIES` | No | Where to keep draft releases: `owner/repo` or `owner/*`, separated by commas. Empty: nowhere |
 | `SPRING_PROFILES_ACTIVE` | In production | `local` (default) or `prod` |
 | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | In production | PostgreSQL connection |
 | `MANAGEMENT_PORT` | No | Port for health and metrics (8081). Do not expose it to the internet |
 | `GITHUB_API_URL`, `GITHUB_GRAPHQL_URL` | No | For GitHub Enterprise Server |
 
-Other settings (`app.webhook.*`, `app.inbox.*`, `app.events.*`, `app.github.*`, `app.history.*`) have
-defaults, documented in their `*Properties` classes.
+Other settings (`app.webhook.*`, `app.inbox.*`, `app.events.*`, `app.github.*`, `app.history.*`,
+`app.releases.*`) have defaults, documented in their `*Properties` classes.
 
 ## Development
 

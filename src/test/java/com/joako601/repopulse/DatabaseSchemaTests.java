@@ -21,7 +21,7 @@ class DatabaseSchemaTests extends IntegrationTest {
     @Test
     void appliesAllMigrations() {
         assertThat(Arrays.stream(flyway.info().applied()).map(MigrationInfo::getVersion).map(Object::toString))
-                .containsExactly("1", "2", "3", "4", "5", "6");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
         assertThat(flyway.info().pending()).isEmpty();
     }
 
@@ -36,7 +36,7 @@ class DatabaseSchemaTests extends IntegrationTest {
 
         assertThat(tables).containsExactlyInAnyOrder(
                 "webhook_inbox", "github_installation", "github_repository", "github_pull_request",
-                "github_pull_request_review", "github_history_sync",
+                "github_pull_request_review", "github_history_sync", "changelog_draft",
                 "event_publication");
     }
 }

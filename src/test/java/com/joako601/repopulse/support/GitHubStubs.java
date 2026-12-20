@@ -11,6 +11,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.stream.Collectors;
+import java.util.stream.LongStream;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -34,11 +36,19 @@ public final class GitHubStubs {
                 .withBody("""
                         {"token":"ghs_test_token","expires_at":"%s"}"""
                         .formatted(Instant.now().plus(1, ChronoUnit.HOURS)))));
+        accessibleRepositories(github, GitHubPayloads.REPOSITORY_ID);
         pullRequest(github, GitHubPayloads.pr());
         github.stubFor(get(urlPathEqualTo(REPO_PATH + "/labels")).willReturn(okJson("[]")));
         github.stubFor(post(urlPathEqualTo(REPO_PATH + "/labels")).willReturn(aResponse().withStatus(201)));
         github.stubFor(post(urlPathMatching(REPO_PATH + "/issues/\\d+/labels")).willReturn(okJson("[]")));
         github.stubFor(delete(urlPathMatching(REPO_PATH + "/issues/\\d+/labels/.+")).willReturn(okJson("[]")));
+    }
+
+    /** The installation can access exactly these repositories. */
+    public static void accessibleRepositories(WireMockServer github, long... ids) {
+        String repositories = LongStream.of(ids).mapToObj("{\"id\":%d}"::formatted).collect(Collectors.joining(","));
+        github.stubFor(get(urlPathEqualTo("/installation/repositories"))
+                .willReturn(okJson("{\"total_count\":%d,\"repositories\":[%s]}".formatted(ids.length, repositories))));
     }
 
     /** {@code GET /repos/{owner}/{repo}/pulls/{number}} returns this pull request. */

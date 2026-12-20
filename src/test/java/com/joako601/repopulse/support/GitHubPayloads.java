@@ -106,6 +106,8 @@ public final class GitHubPayloads {
             node.putNull("merged_at");
             node.putNull("closed_at");
         }
+        // As on GitHub: present while open too, with the commit of a test merge.
+        node.put("merge_commit_sha", "c".repeat(40));
         node.put("additions", pr.additions());
         node.put("deletions", pr.deletions());
         node.put("changed_files", 3);
@@ -138,6 +140,18 @@ public final class GitHubPayloads {
         repos.add(JSON.createObjectNode().put("id", REPOSITORY_ID).put("name", REPO)
                 .put("full_name", OWNER + "/" + REPO).put("private", true));
         root.set("sender", JSON.createObjectNode().put("login", "octocat").put("id", 1));
+        return JSON.writeValueAsString(root);
+    }
+
+    /**
+     * What GitHub sends when an installation goes from all repositories to only this one: the others are
+     * gone, but {@code repositories_removed} is empty.
+     */
+    public static String limitedToThisRepository() {
+        ObjectNode root = (ObjectNode) JSON.readTree(installation("added"));
+        root.set("repositories_added", root.remove("repositories"));
+        root.putArray("repositories_removed");
+        root.put("repository_selection", "selected");
         return JSON.writeValueAsString(root);
     }
 

@@ -65,6 +65,9 @@ app:
     # Required: the GitHub App's webhook secret. No default, so the app fails fast without it.
     secret: ${GITHUB_WEBHOOK_SECRET}
     max-payload-size: 5MB
+  releases:
+    # Repositories with draft releases: owner/repo or owner/*, separated by commas. Empty: none.
+    repositories: ${RELEASES_REPOSITORIES:}
   github:
     # App ID or Client ID of the GitHub App.
     app-id: ${GITHUB_APP_ID}

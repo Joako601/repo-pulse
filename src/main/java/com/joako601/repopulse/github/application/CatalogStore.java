@@ -6,6 +6,7 @@ import com.joako601.repopulse.github.domain.PullRequestReview;
 import com.joako601.repopulse.github.domain.Repository;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -28,6 +29,12 @@ public interface CatalogStore {
     void saveRepository(Repository repository);
 
     void deactivateRepositories(Collection<Long> repositoryIds);
+
+    /** Ids of the installations that are neither suspended nor deleted. */
+    List<Long> findActiveInstallations();
+
+    /** Ids of the installation's active repositories. */
+    List<Long> findActiveRepositories(long installationId);
 
     /**
      * Inserts or updates the pull request unless the stored copy is newer. Line and file counts that

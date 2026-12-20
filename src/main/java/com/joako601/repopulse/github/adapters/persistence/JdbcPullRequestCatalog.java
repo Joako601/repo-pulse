@@ -25,10 +25,10 @@ import org.springframework.transaction.annotation.Transactional;
 class JdbcPullRequestCatalog implements PullRequestCatalog {
 
     private static final String REPOSITORIES = """
-            select r.id, r.owner, r.name, r.private, h.data_since, h.completed_at, h.attempts
+            select r.id, r.installation_id, r.owner, r.name, r.private, h.data_since, h.completed_at, h.attempts
             from github_repository r
             left join github_history_sync h on h.repository_id = r.id
-            where r.active
+            where r.active and r.installation_id is not null
             """;
 
     /** One condition per index, rather than a single range that none of them could serve. */
@@ -55,6 +55,13 @@ class JdbcPullRequestCatalog implements PullRequestCatalog {
     public Optional<CatalogRepository> findRepository(String owner, String name) {
         return jdbc.sql(REPOSITORIES + " and lower(r.full_name) = lower(:fullName)")
                 .param("fullName", owner + "/" + name)
+                .query(JdbcPullRequestCatalog::toRepository).optional();
+    }
+
+    @Override
+    public Optional<CatalogRepository> findRepository(long id) {
+        return jdbc.sql(REPOSITORIES + " and r.id = :id")
+                .param("id", id)
                 .query(JdbcPullRequestCatalog::toRepository).optional();
     }
 
@@ -102,12 +109,27 @@ class JdbcPullRequestCatalog implements PullRequestCatalog {
                 .query(Integer.class).single();
     }
 
+    @Override
+    public List<CatalogMergedPullRequest> findMergedPullRequests(long repositoryId, String baseBranch) {
+        return jdbc.sql("""
+                        select number, title, breaking_change, merge_commit_sha
+                        from github_pull_request
+                        where repository_id = :repositoryId and merged_at is not null and base_ref = :baseBranch
+                        order by merged_at, number
+                        """)
+                .param("repositoryId", repositoryId)
+                .param("baseBranch", baseBranch)
+                .query((rs, row) -> new CatalogMergedPullRequest(rs.getInt("number"), rs.getString("title"),
+                        rs.getBoolean("breaking_change"), rs.getString("merge_commit_sha")))
+                .list();
+    }
+
     private static CatalogRepository toRepository(ResultSet rs, int row) throws SQLException {
         Instant completedAt = instant(rs, "completed_at");
         ImportStatus status = completedAt != null ? ImportStatus.COMPLETE
                 : rs.getInt("attempts") > 0 ? ImportStatus.FAILING : ImportStatus.IMPORTING;
-        return new CatalogRepository(rs.getLong("id"), rs.getString("owner"), rs.getString("name"),
-                rs.getBoolean("private"), status, instant(rs, "data_since"), completedAt);
+        return new CatalogRepository(rs.getLong("id"), rs.getLong("installation_id"), rs.getString("owner"),
+                rs.getString("name"), rs.getBoolean("private"), status, instant(rs, "data_since"), completedAt);
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

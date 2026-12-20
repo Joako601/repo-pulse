@@ -56,12 +56,14 @@ public final class GraphQlHistory {
 
         String toJson() {
             return """
-                    {"fullDatabaseId":"%d","number":%d,"title":"feat: change %d",
+                    {"fullDatabaseId":"%d","number":%d,"title":"feat: change %d","body":"BREAKING CHANGE: text that must not be stored",
+                     "mergeCommit":%s,
                      "author":{"__typename":"User","login":"octocat"},"state":"%s","isDraft":false,
                      "additions":30,"deletions":12,"changedFiles":2,"headRefOid":"abc","baseRefName":"main",
                      "createdAt":"%s","updatedAt":"%s","mergedAt":%s,"closedAt":%s,
                      "timelineItems":{"nodes":[%s]},"reviews":{"nodes":[%s]}}"""
-                    .formatted(1000 + number, number, number, state, createdAt, updatedAt, quoted(mergedAt),
+                    .formatted(1000 + number, number, number,
+                            mergedAt == null ? "null" : "{\"oid\":\"merge-" + number + "\"}", state, createdAt, updatedAt, quoted(mergedAt),
                             quoted(mergedAt),
                             readyForReviewAt == null ? "" : "{\"createdAt\":\"" + readyForReviewAt + "\"}",
                             String.join(",", reviews));

@@ -15,7 +15,7 @@ public final class ManagedLabels {
             new LabelDefinition("breaking-change", "e11d21", "Introduces a breaking change");
 
     private static final List<LabelDefinition> ALL = Stream.of(
-                    Arrays.stream(CommitType.values()).map(CommitType::label),
+                    Arrays.stream(TypeLabel.values()).map(TypeLabel::label),
                     Arrays.stream(SizeLabel.values()).map(SizeLabel::label),
                     Stream.of(BREAKING_CHANGE))
             .flatMap(s -> s)

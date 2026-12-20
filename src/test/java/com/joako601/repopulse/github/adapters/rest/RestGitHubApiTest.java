@@ -1,7 +1,7 @@
 package com.joako601.repopulse.github.adapters.rest;
 
-import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
@@ -35,6 +35,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,6 +60,7 @@ class RestGitHubApiTest {
     private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
     private InstallationTokenProvider tokens;
     private RestGitHubApi api;
+    private final List<Duration> pauses = new ArrayList<>();
     private GitHubProperties properties;
 
     @BeforeEach
@@ -74,7 +76,7 @@ class RestGitHubApiTest {
         RestClient client = GitHubRestClients.base(RestClient.builder(), properties, rateLimit, clock)
                 .requestInterceptors(list -> list.addFirst(etag))
                 .build();
-        api = new RestGitHubApi(client, tokens, properties.apiUrl());
+        api = new RestGitHubApi(new InstallationRestClient(client, tokens, properties.apiUrl()), pauses::add);
 
         stubToken("ghs_token1");
     }
@@ -234,6 +236,36 @@ class RestGitHubApiTest {
         assertThat(login).isEqualTo("repo-bot");
         github.verify(postRequestedFor(urlEqualTo("/graphql")).withHeader("Authorization", equalTo("Bearer ghs_token1")));
     }
+
+    /** As seen on GitHub: a label created half a second before was rejected when added. */
+    @Test
+    void retriesAddingALabelThatGitHubDoesNotKnowYet() {
+        String path = "/repos/octo-org/hello-world/issues/7/labels";
+        github.stubFor(post(path).inScenario("new label").whenScenarioStateIs(STARTED)
+                .willReturn(aResponse().withStatus(422).withBody(UNKNOWN_LABEL)).willSetStateTo("known"));
+        github.stubFor(post(path).inScenario("new label").whenScenarioStateIs("known").willReturn(okJson("[]")));
+
+        api.addLabels(REPO, 7, List.of("type/perf"));
+
+        github.verify(2, postRequestedFor(urlEqualTo(path)));
+        assertThat(pauses).containsExactly(Duration.ofSeconds(1));
+    }
+
+    @Test
+    void givesUpOnUnknownLabelsAfterAFewAttemptsAndNeverRetriesOtherErrors() {
+        String path = "/repos/octo-org/hello-world/issues/7/labels";
+        github.stubFor(post(path).willReturn(aResponse().withStatus(422).withBody(UNKNOWN_LABEL)));
+        assertThatThrownBy(() -> api.addLabels(REPO, 7, List.of("type/perf"))).isInstanceOf(GitHubApiException.class);
+        github.verify(3, postRequestedFor(urlEqualTo(path)));
+
+        github.resetRequests();
+        github.stubFor(post(path).willReturn(aResponse().withStatus(422).withBody("{\"message\":\"Validation Failed\"}")));
+        assertThatThrownBy(() -> api.addLabels(REPO, 7, List.of("type/perf"))).isInstanceOf(GitHubApiException.class);
+        github.verify(1, postRequestedFor(urlEqualTo(path)));
+    }
+
+    private static final String UNKNOWN_LABEL = """
+            {"message":"Validation Failed","errors":[{"value":"type/perf","resource":"Label","field":"name","code":"invalid"}]}""";
 
     private void stubToken(String token) {
         github.stubFor(post(urlPathEqualTo("/app/installations/42/access_tokens")).willReturn(aResponse()

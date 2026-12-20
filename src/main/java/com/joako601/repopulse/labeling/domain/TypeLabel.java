@@ -1,14 +1,12 @@
 package com.joako601.repopulse.labeling.domain;
 
-import java.util.Arrays;
+import com.joako601.repopulse.shared.CommitType;
 import java.util.Locale;
-import java.util.Optional;
 
 /**
- * Conventional Commits types recognized in pull request titles, each mapped to a {@code type/*}
- * label. The order is the order changelogs (phase 2) will group by.
+ * The label of each {@link CommitType}.
  */
-public enum CommitType {
+public enum TypeLabel {
     FEAT("a2eeef", "New feature"),
     FIX("d73a4a", "Bug fix"),
     PERF("fbca04", "Performance improvement"),
@@ -25,7 +23,7 @@ public enum CommitType {
 
     private final LabelDefinition label;
 
-    CommitType(String color, String description) {
+    TypeLabel(String color, String description) {
         this.label = new LabelDefinition(LABEL_PREFIX + name().toLowerCase(Locale.ROOT), color, description);
     }
 
@@ -33,10 +31,7 @@ public enum CommitType {
         return label;
     }
 
-    /** Case-insensitive, as the Conventional Commits specification allows. */
-    public static Optional<CommitType> fromKeyword(String keyword) {
-        return Arrays.stream(values())
-                .filter(type -> type.name().equalsIgnoreCase(keyword))
-                .findFirst();
+    public static TypeLabel of(CommitType type) {
+        return valueOf(type.name());
     }
 }

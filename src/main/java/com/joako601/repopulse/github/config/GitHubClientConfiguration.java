@@ -1,6 +1,7 @@
 package com.joako601.repopulse.github.config;
 
 import com.joako601.repopulse.github.GitHubApi;
+import com.joako601.repopulse.github.GitHubReleases;
 import com.joako601.repopulse.github.adapters.auth.AppJwtSigner;
 import com.joako601.repopulse.github.adapters.auth.InstallationTokenProvider;
 import com.joako601.repopulse.github.adapters.auth.PemPrivateKeyLoader;
@@ -9,8 +10,12 @@ import com.joako601.repopulse.github.adapters.graphql.GraphQlPullRequestHistory;
 import com.joako601.repopulse.github.adapters.rest.ConditionalRequestInterceptor;
 import com.joako601.repopulse.github.adapters.rest.GitHubRestClients;
 import com.joako601.repopulse.github.adapters.rest.GraphQlErrorInterceptor;
+import com.joako601.repopulse.github.adapters.rest.InstallationRestClient;
 import com.joako601.repopulse.github.adapters.rest.RateLimitInterceptor;
 import com.joako601.repopulse.github.adapters.rest.RestGitHubApi;
+import com.joako601.repopulse.github.adapters.rest.RestGitHubReleases;
+import com.joako601.repopulse.github.adapters.rest.RestInstallationRepositories;
+import com.joako601.repopulse.github.application.InstallationRepositories;
 import com.joako601.repopulse.github.application.PullRequestHistory;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
@@ -50,7 +55,7 @@ class GitHubClientConfiguration {
     }
 
     @Bean
-    GitHubApi gitHubApi(RestClient.Builder restClientBuilder, GitHubProperties properties,
+    InstallationRestClient installationRestClient(RestClient.Builder restClientBuilder, GitHubProperties properties,
             RateLimitInterceptor rateLimitInterceptor, InstallationTokenProvider tokens, Clock clock,
             MeterRegistry meterRegistry) {
         var etagCache = new ConditionalRequestInterceptor(properties.etagCacheSize(), meterRegistry);
@@ -58,7 +63,22 @@ class GitHubClientConfiguration {
                 // Outermost, so the rate-limit interceptor still sees the real 304 and its headers.
                 .requestInterceptors(interceptors -> interceptors.addFirst(etagCache))
                 .build();
-        return new RestGitHubApi(apiClient, tokens, properties.apiUrl());
+        return new InstallationRestClient(apiClient, tokens, properties.apiUrl());
+    }
+
+    @Bean
+    GitHubApi gitHubApi(InstallationRestClient client) {
+        return new RestGitHubApi(client);
+    }
+
+    @Bean
+    GitHubReleases gitHubReleases(InstallationRestClient client) {
+        return new RestGitHubReleases(client);
+    }
+
+    @Bean
+    InstallationRepositories installationRepositories(InstallationRestClient client) {
+        return new RestInstallationRepositories(client);
     }
 
     @Bean

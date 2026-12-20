@@ -64,7 +64,7 @@ public abstract class IntegrationTest {
         GitHubStubs.defaults(GITHUB);
         publishedEvents.clear();
         jdbc.sql("""
-                truncate table webhook_inbox, event_publication,
+                truncate table webhook_inbox, event_publication, changelog_draft,
                     github_pull_request, github_repository, github_installation
                 restart identity cascade
                 """).update();
@@ -98,6 +98,12 @@ public abstract class IntegrationTest {
             request.header("X-Hub-Signature-256", signature);
         }
         return request.exchange();
+    }
+
+    /** Waits until the webhook and everything it caused have been processed. */
+    protected void awaitSettled(String deliveryId) {
+        await().atMost(Duration.ofSeconds(15)).until(() -> "PROCESSED".equals(inboxStatus(deliveryId))
+                && jdbc.sql("select count(*) from event_publication").query(Integer.class).single() == 0);
     }
 
     protected String inboxStatus(String deliveryId) {

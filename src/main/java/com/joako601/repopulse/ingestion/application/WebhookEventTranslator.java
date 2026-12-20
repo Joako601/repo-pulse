@@ -9,6 +9,7 @@ import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived;
 import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived.Review;
 import com.joako601.repopulse.ingestion.events.PullRequestWebhookReceived;
 import com.joako601.repopulse.ingestion.events.RepositoryInfo;
+import com.joako601.repopulse.shared.ConventionalTitle;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -76,6 +77,7 @@ public class WebhookEventTranslator {
     }
 
     private static PullRequestInfo pullRequestInfo(JsonNode pr) {
+        boolean merged = pr.path("merged").asBoolean(false) || text(pr, "merged_at") != null;
         return new PullRequestInfo(
                 requiredLong(pr, "id"),
                 (int) requiredLong(pr, "number"),
@@ -83,7 +85,7 @@ public class WebhookEventTranslator {
                 text(pr.path("user"), "login"),
                 requiredText(pr, "state"),
                 pr.path("draft").asBoolean(false),
-                pr.path("merged").asBoolean(false) || text(pr, "merged_at") != null,
+                merged,
                 integer(pr, "additions"),
                 integer(pr, "deletions"),
                 integer(pr, "changed_files"),
@@ -93,7 +95,10 @@ public class WebhookEventTranslator {
                 requiredInstant(pr, "created_at"),
                 requiredInstant(pr, "updated_at"),
                 instant(pr, "merged_at"),
-                instant(pr, "closed_at"));
+                instant(pr, "closed_at"),
+                ConventionalTitle.announcesBreakingChange(text(pr, "title"), text(pr, "body")),
+                // While open, GitHub reports here a temporary commit that only tests the merge.
+                merged ? text(pr, "merge_commit_sha") : null);
     }
 
     private InstallationWebhookReceived installation(InboxEvent event, JsonNode root) {

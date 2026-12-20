@@ -1,11 +1,17 @@
 package com.joako601.repopulse.github;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.joako601.repopulse.github.application.CatalogStore;
+import com.joako601.repopulse.github.application.RepositoryAccessService;
 import com.joako601.repopulse.github.domain.PullRequestState;
+import com.joako601.repopulse.github.domain.Repository;
 import com.joako601.repopulse.support.GitHubPayloads;
+import com.joako601.repopulse.support.GitHubStubs;
 import com.joako601.repopulse.support.IntegrationTest;
 import java.time.Duration;
 import java.time.Instant;
@@ -16,6 +22,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 class CatalogSyncIntegrationTest extends IntegrationTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
+
+    @Autowired
+    RepositoryAccessService access;
 
     @Autowired
     CatalogStore catalog;
@@ -120,6 +129,34 @@ class CatalogSyncIntegrationTest extends IntegrationTest {
         await().atMost(TIMEOUT).until(() -> !repositoryActive());
         assertThat(jdbc.sql("select deleted_at is not null from github_installation where id = :id")
                 .param("id", GitHubPayloads.INSTALLATION_ID).query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void stopsFollowingRepositoriesThatGitHubDoesNotReportAsRemoved() {
+        deliver("installation", GitHubPayloads.installation("created"));
+        catalog.saveRepository(new Repository(2002, GitHubPayloads.INSTALLATION_ID, "octo-org", "other", false, "main"));
+        jdbc.sql("""
+                insert into github_history_sync (repository_id, data_since, since, pass_started_at, next_run_at)
+                values (1001, now(), now(), now(), now()), (2002, now(), now(), now(), now())
+                """).update();
+
+        deliver("installation_repositories", GitHubPayloads.limitedToThisRepository());
+
+        assertThat(catalog.findActiveRepositories(GitHubPayloads.INSTALLATION_ID)).containsExactly(GitHubPayloads.REPOSITORY_ID);
+        assertThat(jdbc.sql("select repository_id from github_history_sync").query(Long.class).list())
+                .containsExactly(GitHubPayloads.REPOSITORY_ID);
+    }
+
+    @Test
+    void dailyCheckRecoversALostWebhookButNotWhenGitHubFails() {
+        deliver("installation", GitHubPayloads.installation("created"));
+        GITHUB.stubFor(get(urlPathEqualTo("/installation/repositories")).willReturn(aResponse().withStatus(500)));
+        access.removeInaccessible();
+        assertThat(repositoryActive()).isTrue();
+
+        GitHubStubs.accessibleRepositories(GITHUB);
+        access.removeInaccessible();
+        assertThat(repositoryActive()).isFalse();
     }
 
     private void deliver(String eventType, String payload) {

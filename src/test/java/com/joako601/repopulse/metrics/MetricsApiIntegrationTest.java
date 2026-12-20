@@ -140,7 +140,8 @@ class MetricsApiIntegrationTest extends IntegrationTest {
         PullRequestState state = merged != null ? PullRequestState.MERGED
                 : closed != null ? PullRequestState.CLOSED : PullRequestState.OPEN;
         catalog.savePullRequestIfNewer(new PullRequest(number, REPOSITORY_ID, number, "feat: change", "octocat", state,
-                false, additions, 0, 1, "abc", "main", Instant.parse(openedAt), merged, closed, Instant.parse(openedAt)));
+                false, additions, 0, 1, "abc", "main", Instant.parse(openedAt), merged, closed, Instant.parse(openedAt),
+                null, false));
     }
 
     private void importedSince(String dataSince) {

@@ -138,8 +138,4 @@ class PullRequestLabelingIntegrationTest extends IntegrationTest {
     }
 
     /** Inbox row finished and every module listener completed (completed publications are deleted). */
-    private void awaitSettled(String deliveryId) {
-        await().atMost(TIMEOUT).until(() -> "PROCESSED".equals(inboxStatus(deliveryId))
-                && jdbc.sql("select count(*) from event_publication").query(Integer.class).single() == 0);
-    }
 }

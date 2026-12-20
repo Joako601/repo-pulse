@@ -23,3 +23,8 @@ app:
     # Tests run the import step by step instead of racing with the scheduler.
     enabled: false
     page-size: 2
+  releases:
+    # Same as the import: tests run each update themselves.
+    enabled: false
+    repositories: octo-org/hello-world
+    delay: 0s

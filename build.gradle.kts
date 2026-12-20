@@ -76,7 +76,25 @@ tasks.bootJar {
     archiveFileName = "app.jar"
 }
 
+// Module tests (@ApplicationModuleTest) start a context of their own each, so they run as a separate
+// task, at the same time as the rest.
+val moduleTest = tasks.register<Test>("moduleTest") {
+    description = "Tests each application module in isolation."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    include("**/*ModuleTests.class")
+}
+
 tasks.test {
+    exclude("**/*ModuleTests.class")
+}
+
+tasks.check {
+    dependsOn(moduleTest)
+}
+
+tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     // -Xshare:off: class data sharing is partially disabled anyway once an agent is attached.
     // TieredStopAtLevel=1: a test run is mostly startup, so heavy JIT optimization never pays off.

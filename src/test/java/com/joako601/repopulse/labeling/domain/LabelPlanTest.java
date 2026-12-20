@@ -9,7 +9,7 @@ class LabelPlanTest {
 
     @Test
     void addsMissingDesiredLabels() {
-        var plan = LabelPlan.reconcile(List.of(), List.of(CommitType.FEAT.label(), SizeLabel.S.label()));
+        var plan = LabelPlan.reconcile(List.of(), List.of(TypeLabel.FEAT.label(), SizeLabel.S.label()));
 
         assertThat(plan.toAdd()).extracting(LabelDefinition::name).containsExactly("type/feat", "size/S");
         assertThat(plan.toRemove()).isEmpty();
@@ -17,7 +17,7 @@ class LabelPlanTest {
 
     @Test
     void replacesPreviousSizeLabel() {
-        var plan = LabelPlan.reconcile(List.of("type/feat", "size/S"), List.of(CommitType.FEAT.label(), SizeLabel.M.label()));
+        var plan = LabelPlan.reconcile(List.of("type/feat", "size/S"), List.of(TypeLabel.FEAT.label(), SizeLabel.M.label()));
 
         assertThat(plan.toAdd()).extracting(LabelDefinition::name).containsExactly("size/M");
         assertThat(plan.toRemove()).containsExactly("size/S");
@@ -26,7 +26,7 @@ class LabelPlanTest {
     @Test
     void replacesTypeAndDropsBreakingWhenTitleChanges() {
         var plan = LabelPlan.reconcile(List.of("type/feat", "breaking-change", "size/XS"),
-                List.of(CommitType.FIX.label(), SizeLabel.XS.label()));
+                List.of(TypeLabel.FIX.label(), SizeLabel.XS.label()));
 
         assertThat(plan.toAdd()).extracting(LabelDefinition::name).containsExactly("type/fix");
         assertThat(plan.toRemove()).containsExactlyInAnyOrder("type/feat", "breaking-change");
@@ -42,14 +42,14 @@ class LabelPlanTest {
 
     @Test
     void comparesNamesCaseInsensitively() {
-        var plan = LabelPlan.reconcile(List.of("Size/m", "TYPE/FEAT"), List.of(CommitType.FEAT.label(), SizeLabel.M.label()));
+        var plan = LabelPlan.reconcile(List.of("Size/m", "TYPE/FEAT"), List.of(TypeLabel.FEAT.label(), SizeLabel.M.label()));
 
         assertThat(plan.isEmpty()).isTrue();
     }
 
     @Test
     void isIdempotent() {
-        var desired = List.of(CommitType.DOCS.label(), SizeLabel.XL.label());
+        var desired = List.of(TypeLabel.DOCS.label(), SizeLabel.XL.label());
 
         assertThat(LabelPlan.reconcile(List.of("docs", "type/docs", "size/XL"), desired).isEmpty()).isTrue();
     }
@@ -57,7 +57,7 @@ class LabelPlanTest {
     @Test
     void everyManagedLabelHasAValidDefinition() {
         assertThat(ManagedLabels.all())
-                .hasSize(CommitType.values().length + SizeLabel.values().length + 1)
+                .hasSize(TypeLabel.values().length + SizeLabel.values().length + 1)
                 .extracting(LabelDefinition::key)
                 .doesNotHaveDuplicates();
     }

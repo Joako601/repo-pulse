@@ -6,9 +6,11 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Basic pull request data kept for metrics and changelogs (phase 2).
+ * Basic pull request data kept for metrics and changelogs.
  *
  * @param gitHubUpdatedAt GitHub's {@code updated_at}; used to discard out-of-order events
+ * @param mergeCommitSha  commit the merge left on the base branch; null until merged
+ * @param breakingChange  whether its title or body announces one
  */
 public record PullRequest(
         long id,
@@ -26,7 +28,9 @@ public record PullRequest(
         Instant openedAt,
         Instant mergedAt,
         Instant closedAt,
-        Instant gitHubUpdatedAt) {
+        Instant gitHubUpdatedAt,
+        String mergeCommitSha,
+        boolean breakingChange) {
 
     public PullRequest {
         Objects.requireNonNull(title, "title");
@@ -35,7 +39,7 @@ public record PullRequest(
         Objects.requireNonNull(gitHubUpdatedAt, "gitHubUpdatedAt");
     }
 
-    /** Time from opening to merge, if merged. First metric phase 2 builds on. */
+    /** Time from opening to merge, if merged. */
     public Optional<Duration> timeToMerge() {
         return mergedAt == null ? Optional.empty() : Optional.of(Duration.between(openedAt, mergedAt));
     }

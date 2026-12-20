@@ -1,4 +1,4 @@
-package com.joako601.repopulse.labeling.domain;
+package com.joako601.repopulse.shared;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -24,6 +24,16 @@ public record ConventionalTitle(CommitType type, String scope, boolean breaking,
     public ConventionalTitle {
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(description, "description");
+    }
+
+    /**
+     * Whether a pull request announces a breaking change: {@code !} in its title, or a
+     * {@code BREAKING CHANGE} / {@code BREAKING-CHANGE} footer in its body. The specification treats
+     * both spellings as synonyms and requires uppercase, so the check is case-sensitive.
+     */
+    public static boolean announcesBreakingChange(String title, String body) {
+        return parse(title).map(ConventionalTitle::breaking).orElse(false)
+                || body != null && (body.contains("BREAKING CHANGE") || body.contains("BREAKING-CHANGE"));
     }
 
     /**

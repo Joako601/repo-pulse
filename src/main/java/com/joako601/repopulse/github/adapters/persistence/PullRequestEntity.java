@@ -60,6 +60,12 @@ class PullRequestEntity {
     @Column(name = "gh_updated_at", nullable = false)
     private Instant gitHubUpdatedAt;
 
+    @Column(name = "merge_commit_sha")
+    private String mergeCommitSha;
+
+    @Column(name = "breaking_change", nullable = false)
+    private boolean breakingChange;
+
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private Instant createdAt;
 
@@ -131,5 +137,13 @@ class PullRequestEntity {
 
     Instant getGitHubUpdatedAt() {
         return gitHubUpdatedAt;
+    }
+
+    String getMergeCommitSha() {
+        return mergeCommitSha;
+    }
+
+    boolean isBreakingChange() {
+        return breakingChange;
     }
 }

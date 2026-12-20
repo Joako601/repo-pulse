@@ -53,7 +53,7 @@ class MetricsModuleTests {
         var period = new Period(LocalDate.parse("2026-11-01"), LocalDate.parse("2026-12-01"));
         Instant opened = Instant.parse("2026-11-02T10:00:00Z");
         given(catalog.findRepository("octo-org", "hello-world")).willReturn(Optional.of(new CatalogRepository(
-                1, "octo-org", "hello-world", true, ImportStatus.COMPLETE, period.start(), period.end())));
+                1, 42, "octo-org", "hello-world", true, ImportStatus.COMPLETE, period.start(), period.end())));
         given(catalog.findPullRequestsActiveIn(1, period.start(), period.end())).willReturn(List.of(
                 new CatalogPullRequest(7, null, opened, null, null, null, null, null, List.of())));
 

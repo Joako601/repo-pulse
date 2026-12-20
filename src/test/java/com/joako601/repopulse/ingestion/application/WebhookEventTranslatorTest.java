@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.joako601.repopulse.ingestion.domain.InboxEvent;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived;
+import com.joako601.repopulse.ingestion.events.PullRequestInfo;
 import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived;
 import com.joako601.repopulse.ingestion.events.PullRequestWebhookReceived;
 import com.joako601.repopulse.support.GitHubPayloads;
@@ -36,6 +37,8 @@ class WebhookEventTranslatorTest {
             assertThat(e.pullRequest().merged()).isFalse();
             assertThat(e.pullRequest().createdAt()).isEqualTo(Instant.parse("2026-12-01T10:00:00Z"));
             assertThat(e.pullRequest().mergedAt()).isNull();
+            assertThat(e.pullRequest().mergeCommitSha()).as("test merge of an open pull request").isNull();
+            assertThat(e.pullRequest().breakingChange()).isFalse();
         });
     }
 
@@ -48,7 +51,31 @@ class WebhookEventTranslatorTest {
         assertThat(event).get().isInstanceOfSatisfying(PullRequestWebhookReceived.class, e -> {
             assertThat(e.pullRequest().merged()).isTrue();
             assertThat(e.pullRequest().mergedAt()).isEqualTo(Instant.parse("2026-12-02T09:00:00Z"));
+            assertThat(e.pullRequest().mergeCommitSha()).isEqualTo("c".repeat(40));
         });
+    }
+
+    @Test
+    void detectsBreakingChangeInTheBodyWithoutKeepingIt() {
+        var pr = GitHubPayloads.pr().withBody("BREAKING CHANGE: the old endpoint is gone");
+
+        var event = translator.translate(inbox("pull_request", GitHubPayloads.pullRequest("edited", pr)));
+
+        assertThat(event).get().isInstanceOfSatisfying(PullRequestWebhookReceived.class, e -> {
+            assertThat(e.pullRequest().breakingChange()).isTrue();
+            assertThat(e.toString()).doesNotContain("old endpoint");
+        });
+    }
+
+    /** Events wait in the database to be retried, so an update must still read those of the previous version. */
+    @Test
+    void readsEventsStoredBeforeTheNewFieldsExisted() {
+        var info = JsonMapper.builder().build().readValue("""
+                {"id":1,"number":7,"title":"fix: x","state":"open","draft":false,"merged":false,
+                 "createdAt":"2026-12-01T10:00:00Z","updatedAt":"2026-12-01T10:00:00Z"}""", PullRequestInfo.class);
+
+        assertThat(info.breakingChange()).isFalse();
+        assertThat(info.mergeCommitSha()).isNull();
     }
 
     @Test

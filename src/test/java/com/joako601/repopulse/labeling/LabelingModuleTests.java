@@ -67,6 +67,6 @@ class LabelingModuleTests {
         return new PullRequestWebhookReceived("delivery-1", action, 42,
                 new RepositoryInfo(1001, "octo-org", "hello-world", "octo-org/hello-world", true, "main"),
                 new PullRequestInfo(555, 7, "docs: explain setup", "octocat", "open", false, false, 3, 2, 1,
-                        "abc", "main", List.of(), now, now, null, null));
+                        "abc", "main", List.of(), now, now, null, null, false, null));
     }
 }

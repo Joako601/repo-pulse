@@ -1,5 +1,6 @@
 package com.joako601.repopulse.github.application;
 
+import com.joako601.repopulse.github.PullRequestMerged;
 import com.joako601.repopulse.github.domain.Installation;
 import com.joako601.repopulse.github.domain.PullRequest;
 import com.joako601.repopulse.github.domain.PullRequestReview;
@@ -12,11 +13,14 @@ import com.joako601.repopulse.ingestion.events.PullRequestInfo;
 import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived;
 import com.joako601.repopulse.ingestion.events.PullRequestWebhookReceived;
 import com.joako601.repopulse.ingestion.events.RepositoryInfo;
+import com.joako601.repopulse.shared.RepositoryRef;
 import java.time.Clock;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Service;
 
@@ -31,11 +35,14 @@ public class CatalogSyncService {
 
     private final CatalogStore store;
     private final HistorySyncStore historySync;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    public CatalogSyncService(CatalogStore store, HistorySyncStore historySync, Clock clock) {
+    public CatalogSyncService(CatalogStore store, HistorySyncStore historySync, ApplicationEventPublisher events,
+            Clock clock) {
         this.store = store;
         this.historySync = historySync;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -51,6 +58,15 @@ public class CatalogSyncService {
         if (event.hasAction("ready_for_review")) {
             store.recordReadyForReview(event.pullRequest().id(), event.pullRequest().updatedAt());
         }
+        if (event.pullRequest().merged() && (event.hasAction("closed") || event.hasAction("edited"))) {
+            events.publishEvent(merged(event));
+        }
+    }
+
+    private static PullRequestMerged merged(PullRequestWebhookReceived event) {
+        RepositoryInfo repo = event.repository();
+        return new PullRequestMerged(repo.id(), new RepositoryRef(event.installationId(), repo.owner(), repo.name()),
+                event.pullRequest().number(), Objects.equals(event.pullRequest().baseRef(), repo.defaultBranch()));
     }
 
     @ApplicationModuleListener
@@ -113,6 +129,7 @@ public class CatalogSyncService {
         return new PullRequest(pr.id(), repositoryId, pr.number(), pr.title(), pr.authorLogin(),
                 PullRequestState.of(pr.state(), pr.merged()), pr.draft(),
                 pr.additions(), pr.deletions(), pr.changedFiles(), pr.headSha(), pr.baseRef(),
-                pr.createdAt(), pr.mergedAt(), pr.closedAt(), pr.updatedAt());
+                pr.createdAt(), pr.mergedAt(), pr.closedAt(), pr.updatedAt(), pr.mergeCommitSha(),
+                pr.breakingChange());
     }
 }

@@ -6,6 +6,7 @@ import com.joako601.repopulse.github.domain.PullRequest;
 import com.joako601.repopulse.github.domain.PullRequestReview;
 import com.joako601.repopulse.github.domain.PullRequestState;
 import com.joako601.repopulse.github.domain.ReviewState;
+import com.joako601.repopulse.shared.ConventionalTitle;
 import com.joako601.repopulse.shared.RepositoryRef;
 import java.time.Instant;
 import java.util.HashMap;
@@ -65,7 +66,9 @@ public class GraphQlPullRequestHistory implements PullRequestHistory {
         var pullRequest = new PullRequest(node.fullDatabaseId(), repositoryId, node.number(), node.title(),
                 login(node.author()), PullRequestState.valueOf(node.state()), node.isDraft(),
                 node.additions(), node.deletions(), node.changedFiles(), node.headRefOid(), node.baseRefName(),
-                node.createdAt(), node.mergedAt(), node.closedAt(), node.updatedAt());
+                node.createdAt(), node.mergedAt(), node.closedAt(), node.updatedAt(),
+                node.mergeCommit() == null ? null : node.mergeCommit().oid(),
+                ConventionalTitle.announcesBreakingChange(node.title(), node.body()));
         Instant readyForReviewAt = node.timelineItems() == null ? null
                 : present(node.timelineItems().nodes()).map(ReadyForReview::createdAt).findFirst().orElse(null);
         List<PullRequestReview> reviews = node.reviews() == null ? List.of()
@@ -110,10 +113,13 @@ public class GraphQlPullRequestHistory implements PullRequestHistory {
     record PageInfo(boolean hasNextPage, String endCursor) {
     }
 
-    record PullRequestNode(long fullDatabaseId, int number, String title, Actor author, String state, boolean isDraft,
+    record PullRequestNode(long fullDatabaseId, int number, String title, String body, Actor author, String state, boolean isDraft,
             Integer additions, Integer deletions, Integer changedFiles, String headRefOid, String baseRefName,
-            Instant createdAt, Instant updatedAt, Instant mergedAt, Instant closedAt,
+            Instant createdAt, Instant updatedAt, Instant mergedAt, Instant closedAt, Commit mergeCommit,
             ReadyForReviewItems timelineItems, Reviews reviews) {
+    }
+
+    record Commit(String oid) {
     }
 
     record Actor(String __typename, String login) {

@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -120,14 +121,29 @@ class CatalogPersistenceAdapter implements CatalogStore {
     }
 
     @Override
+    public List<Long> findActiveInstallations() {
+        return jdbc.sql("select id from github_installation where suspended_at is null and deleted_at is null order by id")
+                .query(Long.class).list();
+    }
+
+    @Override
+    public List<Long> findActiveRepositories(long installationId) {
+        return jdbc.sql("select id from github_repository where installation_id = :id and active")
+                .param("id", installationId)
+                .query(Long.class).list();
+    }
+
+    @Override
     public boolean savePullRequestIfNewer(PullRequest pr) {
         int written = jdbc.sql("""
                         insert into github_pull_request
                             (id, repository_id, number, title, author_login, state, draft, additions, deletions,
-                             changed_files, head_sha, base_ref, opened_at, merged_at, closed_at, gh_updated_at)
+                             changed_files, head_sha, base_ref, opened_at, merged_at, closed_at, gh_updated_at,
+                             merge_commit_sha, breaking_change)
                         values
                             (:id, :repositoryId, :number, :title, :authorLogin, :state, :draft, :additions, :deletions,
-                             :changedFiles, :headSha, :baseRef, :openedAt, :mergedAt, :closedAt, :ghUpdatedAt)
+                             :changedFiles, :headSha, :baseRef, :openedAt, :mergedAt, :closedAt, :ghUpdatedAt,
+                             :mergeCommitSha, :breakingChange)
                         on conflict (id) do update set
                             title         = excluded.title,
                             author_login  = excluded.author_login,
@@ -141,6 +157,8 @@ class CatalogPersistenceAdapter implements CatalogStore {
                             merged_at     = excluded.merged_at,
                             closed_at     = excluded.closed_at,
                             gh_updated_at = excluded.gh_updated_at,
+                            merge_commit_sha = excluded.merge_commit_sha,
+                            breaking_change  = excluded.breaking_change,
                             updated_at    = now()
                         where github_pull_request.gh_updated_at <= excluded.gh_updated_at
                         """)
@@ -160,6 +178,8 @@ class CatalogPersistenceAdapter implements CatalogStore {
                 .param("mergedAt", utc(pr.mergedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("closedAt", utc(pr.closedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
                 .param("ghUpdatedAt", utc(pr.gitHubUpdatedAt()))
+                .param("mergeCommitSha", pr.mergeCommitSha(), Types.VARCHAR)
+                .param("breakingChange", pr.breakingChange())
                 .update();
         return written == 1;
     }
@@ -217,7 +237,8 @@ class CatalogPersistenceAdapter implements CatalogStore {
         return pullRequests.findByRepositoryIdAndNumber(repositoryId, number).map(e -> new PullRequest(
                 e.getId(), e.getRepositoryId(), e.getNumber(), e.getTitle(), e.getAuthorLogin(), e.getState(),
                 e.isDraft(), e.getAdditions(), e.getDeletions(), e.getChangedFiles(), e.getHeadSha(),
-                e.getBaseRef(), e.getOpenedAt(), e.getMergedAt(), e.getClosedAt(), e.getGitHubUpdatedAt()));
+                e.getBaseRef(), e.getOpenedAt(), e.getMergedAt(), e.getClosedAt(), e.getGitHubUpdatedAt(),
+                e.getMergeCommitSha(), e.isBreakingChange()));
     }
 
     private static OffsetDateTime utc(Instant instant) {

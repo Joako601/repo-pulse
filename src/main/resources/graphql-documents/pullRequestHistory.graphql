@@ -10,6 +10,8 @@ query pullRequestHistory($owner: String!, $name: String!, $pageSize: Int!, $curs
         fullDatabaseId
         number
         title
+        # Only read to tell whether it announces a breaking change; never stored.
+        body
         author {
           __typename
           login
@@ -24,6 +26,9 @@ query pullRequestHistory($owner: String!, $name: String!, $pageSize: Int!, $curs
         createdAt
         updatedAt
         mergedAt
+        mergeCommit {
+          oid
+        }
         closedAt
         timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], first: 1) {
           nodes {
