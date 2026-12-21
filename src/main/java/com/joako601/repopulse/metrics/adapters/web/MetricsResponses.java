@@ -1,15 +1,15 @@
 package com.joako601.repopulse.metrics.adapters.web;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.joako601.repopulse.github.PullRequestCatalog.CatalogRepository;
 import com.joako601.repopulse.github.PullRequestCatalog.ImportStatus;
 import com.joako601.repopulse.metrics.application.PullRequestMetricsService.Summary;
 import com.joako601.repopulse.metrics.application.PullRequestMetricsService.Trend;
-import com.joako601.repopulse.metrics.domain.DurationSummary;
 import com.joako601.repopulse.metrics.domain.Interval;
-import com.joako601.repopulse.metrics.domain.Period;
 import com.joako601.repopulse.metrics.domain.PullRequestMetrics;
+import com.joako601.repopulse.shared.DurationSummary;
+import com.joako601.repopulse.shared.Period;
 import com.joako601.repopulse.shared.PullRequestSize;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Duration;
 import java.time.Instant;

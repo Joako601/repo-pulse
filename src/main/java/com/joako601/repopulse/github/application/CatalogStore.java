@@ -1,6 +1,7 @@
 package com.joako601.repopulse.github.application;
 
 import com.joako601.repopulse.github.domain.Installation;
+import com.joako601.repopulse.github.domain.Issue;
 import com.joako601.repopulse.github.domain.PullRequest;
 import com.joako601.repopulse.github.domain.PullRequestReview;
 import com.joako601.repopulse.github.domain.Repository;
@@ -49,6 +50,27 @@ public interface CatalogStore {
 
     /** Inserts or updates the review. A dismissed review stays dismissed, whatever arrives later. */
     void saveReview(PullRequestReview review);
+
+    /**
+     * Inserts or updates the issue unless the stored copy is newer or was deleted. A known first response
+     * is kept, whatever arrives.
+     *
+     * @return {@code true} if the row was written
+     */
+    boolean saveIssueIfNewer(Issue issue);
+
+    /**
+     * Like {@link #saveIssueIfNewer}, for the copy of the issue that comes with a comment. GitHub's times
+     * have a precision of one second, so closing with a comment gives both events the same one: on a tie
+     * the stored state is kept, since only issue events tell that it changed.
+     */
+    boolean saveCommentedIssueIfNewer(Issue issue);
+
+    /** Records a response to the issue, keeping the earliest one. */
+    void recordIssueResponse(long issueId, Instant at);
+
+    /** The stored issue was deleted or moved to another repository; later saves of it are ignored. */
+    void markIssueDeleted(long issueId, Instant at);
 
     Optional<Installation> findInstallation(long id);
 

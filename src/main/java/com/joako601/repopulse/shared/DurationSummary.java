@@ -1,4 +1,4 @@
-package com.joako601.repopulse.metrics.domain;
+package com.joako601.repopulse.shared;
 
 import java.time.Duration;
 import java.util.Collection;

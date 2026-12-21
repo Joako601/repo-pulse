@@ -147,8 +147,8 @@ class MetricsApiIntegrationTest extends IntegrationTest {
     private void importedSince(String dataSince) {
         jdbc.sql("""
                         insert into github_history_sync
-                            (repository_id, data_since, since, pass_started_at, next_run_at, completed_at)
-                        values (:id, :since::timestamptz, now(), now(), now(), '2026-12-01T00:00:00Z')
+                            (repository_id, kind, data_since, since, pass_started_at, next_run_at, completed_at)
+                        values (:id, 'PULL_REQUESTS', :since::timestamptz, now(), now(), now(), '2026-12-01T00:00:00Z')
                         """)
                 .param("id", REPOSITORY_ID).param("since", dataSince).update();
     }

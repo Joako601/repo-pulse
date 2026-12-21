@@ -2,6 +2,7 @@ package com.joako601.repopulse.github.adapters.persistence;
 
 import com.joako601.repopulse.github.application.CatalogStore;
 import com.joako601.repopulse.github.domain.Installation;
+import com.joako601.repopulse.github.domain.Issue;
 import com.joako601.repopulse.github.domain.PullRequest;
 import com.joako601.repopulse.github.domain.PullRequestReview;
 import com.joako601.repopulse.github.domain.Repository;
@@ -239,6 +240,74 @@ class CatalogPersistenceAdapter implements CatalogStore {
                 e.isDraft(), e.getAdditions(), e.getDeletions(), e.getChangedFiles(), e.getHeadSha(),
                 e.getBaseRef(), e.getOpenedAt(), e.getMergedAt(), e.getClosedAt(), e.getGitHubUpdatedAt(),
                 e.getMergeCommitSha(), e.isBreakingChange()));
+    }
+
+    @Override
+    public boolean saveIssueIfNewer(Issue issue) {
+        return saveIssue(issue, true);
+    }
+
+    @Override
+    public boolean saveCommentedIssueIfNewer(Issue issue) {
+        return saveIssue(issue, false);
+    }
+
+    private boolean saveIssue(Issue issue, boolean replaceOnTie) {
+        return jdbc.sql("""
+                        insert into github_issue
+                            (id, repository_id, number, author_login, author_is_bot, state, state_reason, opened_at,
+                             closed_at, first_response_at, gh_updated_at)
+                        values
+                            (:id, :repositoryId, :number, :authorLogin, :authorIsBot, :state, :stateReason, :openedAt,
+                             :closedAt, :firstResponseAt, :ghUpdatedAt)
+                        on conflict (id) do update set
+                            repository_id     = excluded.repository_id,
+                            number            = excluded.number,
+                            author_login      = excluded.author_login,
+                            author_is_bot     = excluded.author_is_bot,
+                            state             = excluded.state,
+                            state_reason      = excluded.state_reason,
+                            closed_at         = excluded.closed_at,
+                            first_response_at = least(github_issue.first_response_at, excluded.first_response_at),
+                            gh_updated_at     = excluded.gh_updated_at,
+                            updated_at        = now()
+                        where github_issue.deleted_at is null
+                          and (github_issue.gh_updated_at < excluded.gh_updated_at
+                            or :replaceOnTie and github_issue.gh_updated_at = excluded.gh_updated_at)
+                        """)
+                .param("replaceOnTie", replaceOnTie)
+                .param("id", issue.id())
+                .param("repositoryId", issue.repositoryId())
+                .param("number", issue.number())
+                .param("authorLogin", issue.authorLogin(), Types.VARCHAR)
+                .param("authorIsBot", issue.authorIsBot())
+                .param("state", issue.state().name())
+                .param("stateReason", issue.stateReason(), Types.VARCHAR)
+                .param("openedAt", utc(issue.openedAt()))
+                .param("closedAt", utc(issue.closedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("firstResponseAt", utc(issue.firstResponseAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .param("ghUpdatedAt", utc(issue.gitHubUpdatedAt()))
+                .update() == 1;
+    }
+
+    @Override
+    public void recordIssueResponse(long issueId, Instant at) {
+        // least() ignores nulls, so a first response is recorded and an earlier one is kept.
+        jdbc.sql("""
+                        update github_issue set first_response_at = least(first_response_at, :at), updated_at = now()
+                        where id = :id
+                        """)
+                .param("id", issueId)
+                .param("at", utc(at))
+                .update();
+    }
+
+    @Override
+    public void markIssueDeleted(long issueId, Instant at) {
+        jdbc.sql("update github_issue set deleted_at = coalesce(deleted_at, :at), updated_at = now() where id = :id")
+                .param("id", issueId)
+                .param("at", utc(at))
+                .update();
     }
 
     private static OffsetDateTime utc(Instant instant) {

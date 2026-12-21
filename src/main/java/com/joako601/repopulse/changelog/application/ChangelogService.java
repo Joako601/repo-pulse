@@ -1,15 +1,18 @@
 package com.joako601.repopulse.changelog.application;
 
+import com.joako601.repopulse.changelog.ReleaseProgress;
 import com.joako601.repopulse.changelog.domain.Changelog;
 import com.joako601.repopulse.changelog.domain.Changelog.Commit;
 import com.joako601.repopulse.changelog.domain.Changelog.MergedPullRequest;
 import com.joako601.repopulse.changelog.domain.SemanticVersion;
 import com.joako601.repopulse.github.GitHubReleases;
+import com.joako601.repopulse.github.GitHubReleases.Release;
 import com.joako601.repopulse.github.GitHubReleases.Tag;
 import com.joako601.repopulse.github.PullRequestCatalog;
 import com.joako601.repopulse.github.PullRequestCatalog.CatalogRepository;
 import com.joako601.repopulse.github.PullRequestCatalog.ImportStatus;
 import com.joako601.repopulse.shared.RepositoryRef;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -23,7 +26,7 @@ import org.springframework.stereotype.Service;
  * dates, which are ambiguous for those merged around the time of a release.
  */
 @Service
-public class ChangelogService {
+public class ChangelogService implements ReleaseProgress {
 
     private final GitHubReleases releases;
     private final PullRequestCatalog catalog;
@@ -40,6 +43,30 @@ public class ChangelogService {
     }
 
     Unreleased unreleased(CatalogRepository repository) {
+        return read(repository).unreleased();
+    }
+
+    @Override
+    public Progress of(CatalogRepository repository) {
+        Reading reading = read(repository);
+        Changelog changelog = reading.unreleased().changelog();
+        int changes = changelog.changes().size()
+                + (changelog.unlinkedCommits() == null ? 0 : changelog.unlinkedCommits());
+        return reading.last()
+                .map(last -> new Progress(last.tag(), changes == 0 ? null : releasedAt(repository.ref(), last), changes))
+                .orElseGet(() -> new Progress(null, null, changes));
+    }
+
+    /** When its release was published or, if the version is just a tag, the date of its commit. */
+    private Instant releasedAt(RepositoryRef repository, TaggedVersion version) {
+        return releases.listRecentReleases(repository).stream()
+                .filter(release -> version.tag().equals(release.tagName()) && release.publishedAt() != null)
+                .map(Release::publishedAt)
+                .findFirst()
+                .orElseGet(() -> releases.commitDate(repository, version.commit()));
+    }
+
+    private Reading read(CatalogRepository repository) {
         RepositoryRef ref = repository.ref();
         String branch = releases.defaultBranch(ref);
         // Before the head: one merged between both reads is then left for the next time, instead of
@@ -49,7 +76,8 @@ public class ChangelogService {
                 .toList();
         String head = releases.headCommit(ref, branch);
 
-        Changelog changelog = lastVersion(ref)
+        Optional<TaggedVersion> lastVersion = lastVersion(ref);
+        Changelog changelog = lastVersion
                 .map(last -> {
                     List<Commit> commits = last.commit().equals(head) ? List.of()
                             : releases.commitsBetween(ref, last.commit(), head).stream()
@@ -58,7 +86,8 @@ public class ChangelogService {
                     return Changelog.since(last.version(), head, commits, merged);
                 })
                 .orElseGet(() -> Changelog.first(merged));
-        return new Unreleased(ref, head, changelog, repository.importStatus() == ImportStatus.COMPLETE);
+        return new Reading(lastVersion,
+                new Unreleased(ref, head, changelog, repository.importStatus() == ImportStatus.COMPLETE));
     }
 
     private Optional<TaggedVersion> lastVersion(RepositoryRef repository) {
@@ -67,10 +96,14 @@ public class ChangelogService {
                 .max(Comparator.comparing(TaggedVersion::version));
     }
 
-    private record TaggedVersion(SemanticVersion version, String commit) {
+    /** @param last the version that the unreleased changes follow */
+    private record Reading(Optional<TaggedVersion> last, Unreleased unreleased) {
+    }
+
+    private record TaggedVersion(String tag, SemanticVersion version, String commit) {
 
         static Optional<TaggedVersion> of(Tag tag) {
-            return SemanticVersion.parse(tag.name()).map(version -> new TaggedVersion(version, tag.commitSha()));
+            return SemanticVersion.parse(tag.name()).map(version -> new TaggedVersion(tag.name(), version, tag.commitSha()));
         }
     }
 

@@ -1,21 +1,27 @@
 package com.joako601.repopulse.github.config;
 
+import com.joako601.repopulse.github.DependencyAlerts;
 import com.joako601.repopulse.github.GitHubApi;
 import com.joako601.repopulse.github.GitHubReleases;
+import com.joako601.repopulse.github.RepositoryChecks;
 import com.joako601.repopulse.github.adapters.auth.AppJwtSigner;
 import com.joako601.repopulse.github.adapters.auth.InstallationTokenProvider;
 import com.joako601.repopulse.github.adapters.auth.PemPrivateKeyLoader;
 import com.joako601.repopulse.github.adapters.graphql.GitHubGraphQlClientFactory;
+import com.joako601.repopulse.github.adapters.graphql.GraphQlIssueHistory;
 import com.joako601.repopulse.github.adapters.graphql.GraphQlPullRequestHistory;
+import com.joako601.repopulse.github.adapters.graphql.GraphQlRepositoryChecks;
 import com.joako601.repopulse.github.adapters.rest.ConditionalRequestInterceptor;
 import com.joako601.repopulse.github.adapters.rest.GitHubRestClients;
 import com.joako601.repopulse.github.adapters.rest.GraphQlErrorInterceptor;
 import com.joako601.repopulse.github.adapters.rest.InstallationRestClient;
 import com.joako601.repopulse.github.adapters.rest.RateLimitInterceptor;
+import com.joako601.repopulse.github.adapters.rest.RestDependencyAlerts;
 import com.joako601.repopulse.github.adapters.rest.RestGitHubApi;
 import com.joako601.repopulse.github.adapters.rest.RestGitHubReleases;
 import com.joako601.repopulse.github.adapters.rest.RestInstallationRepositories;
 import com.joako601.repopulse.github.application.InstallationRepositories;
+import com.joako601.repopulse.github.application.IssueHistory;
 import com.joako601.repopulse.github.application.PullRequestHistory;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
@@ -98,6 +104,21 @@ class GitHubClientConfiguration {
     @Bean
     PullRequestHistory pullRequestHistory(GitHubGraphQlClientFactory clients) {
         return new GraphQlPullRequestHistory(clients);
+    }
+
+    @Bean
+    IssueHistory issueHistory(GitHubGraphQlClientFactory clients) {
+        return new GraphQlIssueHistory(clients);
+    }
+
+    @Bean
+    RepositoryChecks repositoryChecks(GitHubGraphQlClientFactory clients) {
+        return new GraphQlRepositoryChecks(clients);
+    }
+
+    @Bean
+    DependencyAlerts dependencyAlerts(InstallationRestClient client) {
+        return new RestDependencyAlerts(client);
     }
 
     private static String readPem(GitHubProperties properties) {

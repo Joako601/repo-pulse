@@ -1,13 +1,12 @@
-package com.joako601.repopulse.metrics.adapters.web;
+package com.joako601.repopulse.shared;
 
-import com.joako601.repopulse.metrics.domain.Period;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 
 /**
- * Applies the defaults and limits of the {@code from} and {@code to} parameters.
+ * Applies the defaults and limits of the {@code from} and {@code to} parameters of the API.
  */
-final class RequestedPeriod {
+public final class RequestedPeriod {
 
     static final int DEFAULT_DAYS = 30;
     static final int MAX_DAYS = 366;
@@ -18,7 +17,7 @@ final class RequestedPeriod {
     }
 
     /** By default, the last 30 days including today. */
-    static Period of(LocalDate from, LocalDate to, LocalDate today) {
+    public static Period of(LocalDate from, LocalDate to, LocalDate today) {
         LocalDate end = to != null ? to : today.plusDays(1);
         if (end.isBefore(EARLIEST) || end.isAfter(today.plusDays(MAX_DAYS))) {
             throw new InvalidPeriodException("'to' is out of range");
@@ -33,7 +32,7 @@ final class RequestedPeriod {
         return new Period(start, end);
     }
 
-    static final class InvalidPeriodException extends RuntimeException {
+    public static final class InvalidPeriodException extends RuntimeException {
 
         InvalidPeriodException(String message) {
             super(message);

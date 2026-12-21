@@ -2,6 +2,8 @@ package com.joako601.repopulse.github.application;
 
 import com.joako601.repopulse.github.PullRequestMerged;
 import com.joako601.repopulse.github.domain.Installation;
+import com.joako601.repopulse.github.domain.Issue;
+import com.joako601.repopulse.github.domain.IssueState;
 import com.joako601.repopulse.github.domain.PullRequest;
 import com.joako601.repopulse.github.domain.PullRequestReview;
 import com.joako601.repopulse.github.domain.PullRequestState;
@@ -9,6 +11,9 @@ import com.joako601.repopulse.github.domain.Repository;
 import com.joako601.repopulse.github.domain.ReviewState;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived.RepositorySummary;
+import com.joako601.repopulse.ingestion.events.IssueCommentWebhookReceived;
+import com.joako601.repopulse.ingestion.events.IssueInfo;
+import com.joako601.repopulse.ingestion.events.IssueWebhookReceived;
 import com.joako601.repopulse.ingestion.events.PullRequestInfo;
 import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived;
 import com.joako601.repopulse.ingestion.events.PullRequestWebhookReceived;
@@ -82,6 +87,38 @@ public class CatalogSyncService {
         store.savePullRequestIfNewer(toPullRequest(event.repository().id(), event.pullRequest()));
         store.saveReview(new PullRequestReview(review.id(), event.pullRequest().id(), review.reviewerLogin(),
                 review.reviewerIsBot(), state.get(), review.submittedAt()));
+    }
+
+    @ApplicationModuleListener
+    void on(IssueWebhookReceived event) {
+        saveRepositoryOf(event.installationId(), event.repository());
+        // Also when it is being deleted: the row must exist to reject events that arrive late.
+        store.saveIssueIfNewer(toIssue(event.repository().id(), event.issue()));
+        if (event.action().equals("deleted") || event.action().equals("transferred")) {
+            store.markIssueDeleted(event.issue().id(), event.issue().updatedAt());
+        }
+    }
+
+    @ApplicationModuleListener
+    void on(IssueCommentWebhookReceived event) {
+        saveRepositoryOf(event.installationId(), event.repository());
+        Issue issue = toIssue(event.repository().id(), event.issue());
+        store.saveCommentedIssueIfNewer(issue);
+        var comment = event.comment();
+        if (event.action().equals("created") && issue.isRespondedBy(comment.authorLogin(), comment.authorIsBot())) {
+            store.recordIssueResponse(issue.id(), comment.createdAt());
+        }
+    }
+
+    private void saveRepositoryOf(long installationId, RepositoryInfo repository) {
+        store.saveInstallation(Installation.idOnly(installationId));
+        store.saveRepository(toRepository(installationId, repository));
+    }
+
+    private static Issue toIssue(long repositoryId, IssueInfo issue) {
+        return new Issue(issue.id(), repositoryId, issue.number(), issue.authorLogin(), issue.authorIsBot(),
+                IssueState.of(issue.state()), issue.stateReason(), issue.createdAt(), issue.closedAt(), null,
+                issue.updatedAt());
     }
 
     @ApplicationModuleListener

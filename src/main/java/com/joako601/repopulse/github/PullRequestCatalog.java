@@ -24,6 +24,12 @@ public interface PullRequestCatalog {
 
     int countOpenPullRequests(long repositoryId);
 
+    /** Open pull requests without any change since the given moment, drafts included. */
+    int countOpenPullRequestsNotUpdatedSince(long repositoryId, Instant since);
+
+    /** Titles of the pull requests merged within the period ({@code to} is exclusive). */
+    List<String> findMergedTitles(long repositoryId, Instant from, Instant to);
+
     /** Pull requests merged into the branch, in the order they were merged. */
     List<CatalogMergedPullRequest> findMergedPullRequests(long repositoryId, String baseBranch);
 

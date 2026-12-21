@@ -196,8 +196,8 @@ class DraftReleaseIntegrationTest extends IntegrationTest {
         awaitSettled(delivery);
         jdbc.sql("""
                         insert into github_history_sync
-                            (repository_id, data_since, since, pass_started_at, next_run_at, completed_at)
-                        values (:id, now(), now(), now(), now(), now())
+                            (repository_id, kind, data_since, since, pass_started_at, next_run_at, completed_at)
+                        values (:id, 'PULL_REQUESTS', now(), now(), now(), now(), now())
                         on conflict do nothing
                         """)
                 .param("id", REPOSITORY_ID).update();

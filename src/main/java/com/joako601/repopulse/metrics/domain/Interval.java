@@ -1,5 +1,6 @@
 package com.joako601.repopulse.metrics.domain;
 
+import com.joako601.repopulse.shared.Period;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;

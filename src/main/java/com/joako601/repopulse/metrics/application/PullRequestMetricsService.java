@@ -4,11 +4,12 @@ import com.joako601.repopulse.github.PullRequestCatalog;
 import com.joako601.repopulse.github.PullRequestCatalog.CatalogPullRequest;
 import com.joako601.repopulse.github.PullRequestCatalog.CatalogRepository;
 import com.joako601.repopulse.github.PullRequestCatalog.ImportStatus;
+import com.joako601.repopulse.metrics.PullRequestFlow;
 import com.joako601.repopulse.metrics.domain.Interval;
-import com.joako601.repopulse.metrics.domain.Period;
 import com.joako601.repopulse.metrics.domain.PullRequestFacts;
 import com.joako601.repopulse.metrics.domain.PullRequestFacts.Review;
 import com.joako601.repopulse.metrics.domain.PullRequestMetrics;
+import com.joako601.repopulse.shared.Period;
 import com.joako601.repopulse.shared.PullRequestSize;
 import java.time.Instant;
 import java.util.List;
@@ -18,7 +19,7 @@ import org.springframework.stereotype.Service;
  * Use cases: pull request metrics of a repository, as a summary or as a trend.
  */
 @Service
-public class PullRequestMetricsService {
+public class PullRequestMetricsService implements PullRequestFlow {
 
     private final PullRequestCatalog catalog;
 
@@ -34,17 +35,24 @@ public class PullRequestMetricsService {
     public Summary summary(String owner, String name, Period period) {
         CatalogRepository repository = find(owner, name);
         return new Summary(fullName(repository), Coverage.of(repository, period),
-                PullRequestMetrics.calculate(period, load(repository, period)),
+                PullRequestMetrics.calculate(period, load(repository.id(), period)),
                 catalog.countOpenPullRequests(repository.id()));
     }
 
     /** @throws RepositoryNotFoundException if the App has no access to the repository */
     public Trend trend(String owner, String name, Period period, Interval interval) {
         CatalogRepository repository = find(owner, name);
-        List<PullRequestFacts> pullRequests = load(repository, period);
+        List<PullRequestFacts> pullRequests = load(repository.id(), period);
         return new Trend(fullName(repository), Coverage.of(repository, period), interval.split(period).stream()
                 .map(part -> PullRequestMetrics.calculate(part, pullRequests))
                 .toList());
+    }
+
+    @Override
+    public Flow of(long repositoryId, Period period) {
+        PullRequestMetrics metrics = PullRequestMetrics.calculate(period, load(repositoryId, period));
+        return new Flow(metrics.merged(), metrics.mergedWithoutReview(), metrics.timeToMerge(),
+                metrics.timeToFirstReview(), metrics.mergedBySize());
     }
 
     private CatalogRepository find(String owner, String name) {
@@ -55,8 +63,8 @@ public class PullRequestMetricsService {
         return repository.owner() + "/" + repository.name();
     }
 
-    private List<PullRequestFacts> load(CatalogRepository repository, Period period) {
-        return catalog.findPullRequestsActiveIn(repository.id(), period.start(), period.end()).stream()
+    private List<PullRequestFacts> load(long repositoryId, Period period) {
+        return catalog.findPullRequestsActiveIn(repositoryId, period.start(), period.end()).stream()
                 .map(PullRequestMetricsService::toFacts)
                 .toList();
     }

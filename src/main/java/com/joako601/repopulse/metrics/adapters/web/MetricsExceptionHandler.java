@@ -1,7 +1,7 @@
 package com.joako601.repopulse.metrics.adapters.web;
 
-import com.joako601.repopulse.metrics.adapters.web.RequestedPeriod.InvalidPeriodException;
 import com.joako601.repopulse.metrics.application.RepositoryNotFoundException;
+import com.joako601.repopulse.shared.RequestedPeriod.InvalidPeriodException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;

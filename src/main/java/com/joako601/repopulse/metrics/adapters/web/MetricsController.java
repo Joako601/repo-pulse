@@ -5,7 +5,8 @@ import com.joako601.repopulse.metrics.adapters.web.MetricsResponses.SummaryRespo
 import com.joako601.repopulse.metrics.adapters.web.MetricsResponses.TrendResponse;
 import com.joako601.repopulse.metrics.application.PullRequestMetricsService;
 import com.joako601.repopulse.metrics.domain.Interval;
-import com.joako601.repopulse.metrics.domain.Period;
+import com.joako601.repopulse.shared.Period;
+import com.joako601.repopulse.shared.RequestedPeriod;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;

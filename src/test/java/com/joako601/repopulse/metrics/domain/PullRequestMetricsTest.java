@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 
 import com.joako601.repopulse.metrics.domain.PullRequestFacts.Review;
+import com.joako601.repopulse.shared.DurationSummary;
+import com.joako601.repopulse.shared.Period;
 import com.joako601.repopulse.shared.PullRequestSize;
 import java.time.Duration;
 import java.time.Instant;

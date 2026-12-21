@@ -15,8 +15,14 @@ import com.joako601.repopulse.support.GitHubStubs;
 import com.joako601.repopulse.support.IntegrationTest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 class CatalogSyncIntegrationTest extends IntegrationTest {
@@ -28,6 +34,9 @@ class CatalogSyncIntegrationTest extends IntegrationTest {
 
     @Autowired
     CatalogStore catalog;
+
+    @Autowired
+    IssueCatalog issues;
 
     @Test
     void storesInstallationRepositoryAndPullRequestFromPullRequestEvent() {
@@ -136,8 +145,9 @@ class CatalogSyncIntegrationTest extends IntegrationTest {
         deliver("installation", GitHubPayloads.installation("created"));
         catalog.saveRepository(new Repository(2002, GitHubPayloads.INSTALLATION_ID, "octo-org", "other", false, "main"));
         jdbc.sql("""
-                insert into github_history_sync (repository_id, data_since, since, pass_started_at, next_run_at)
-                values (1001, now(), now(), now(), now()), (2002, now(), now(), now(), now())
+                insert into github_history_sync (repository_id, kind, data_since, since, pass_started_at, next_run_at)
+                values (1001, 'PULL_REQUESTS', now(), now(), now(), now()),
+                    (2002, 'PULL_REQUESTS', now(), now(), now(), now()), (2002, 'ISSUES', now(), now(), now(), now())
                 """).update();
 
         deliver("installation_repositories", GitHubPayloads.limitedToThisRepository());
@@ -159,10 +169,136 @@ class CatalogSyncIntegrationTest extends IntegrationTest {
         assertThat(repositoryActive()).isFalse();
     }
 
+    @Test
+    void storesIssuesWithoutTheirTextAndTheirFirstResponse() {
+        deliver("issues", GitHubPayloads.issue("opened", "open", "2026-12-01T10:00:00Z"));
+        deliver("issue_comment", GitHubPayloads.issueComment("created", 1, "octocat", "User", "2026-12-01T11:00:00Z"));
+        deliver("issue_comment", GitHubPayloads.issueComment("created", 2, "renovate[bot]", "Bot", "2026-12-01T12:00:00Z"));
+        deliver("issue_comment", GitHubPayloads.pullRequestComment());
+        assertThat(firstResponse()).as("the author and bots do not respond").isNull();
+
+        deliver("issue_comment", GitHubPayloads.issueComment("created", 3, "hubot", "User", "2026-12-02T10:00:00Z"));
+        deliver("issue_comment", GitHubPayloads.issueComment("created", 4, "monalisa", "User", "2026-12-02T09:00:00Z"));
+        deliver("issue_comment", GitHubPayloads.issueComment("edited", 5, "monalisa", "User", "2026-12-01T13:00:00Z"));
+        assertThat(firstResponse()).isEqualTo("2026-12-02T09:00:00Z");
+
+        deliver("issues", GitHubPayloads.issue("closed", "closed", "2026-12-03T10:00:00Z"));
+        deliver("issues", GitHubPayloads.issue("edited", "open", "2026-12-01T10:30:00Z")); // older, arrives late
+        assertThat(jdbc.sql("select state || ' ' || state_reason from github_issue").query(String.class).single())
+                .isEqualTo("CLOSED completed");
+        assertThat(firstResponse()).as("kept by a newer issue update").isEqualTo("2026-12-02T09:00:00Z");
+        assertThat(jdbc.sql("select t::text from github_issue t").query(String.class).single())
+                .doesNotContain("must not be stored");
+
+        assertThat(issuesInCatalog()).containsExactly(3);
+        deliver("issues", GitHubPayloads.issue("transferred", "open", "2026-12-04T10:00:00Z"));
+        assertThat(issuesInCatalog()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "deleted", "transferred" })
+    void lateEventsDoNotBringBackAnIssueThatIsGone(String action) {
+        deliver("issues", GitHubPayloads.issue("opened", "open", "2026-12-01T10:00:00Z"));
+        assertThat(issuesInCatalog()).containsExactly(3);
+
+        deliver("issues", GitHubPayloads.issue(action, "open", "2026-12-03T10:00:00Z"));
+        assertThat(issuesInCatalog()).isEmpty();
+        assertThat(issueMarkedDeleted()).isTrue();
+
+        deliver("issues", GitHubPayloads.issue("edited", "open", "2026-12-02T10:00:00Z"));
+        deliver("issue_comment", GitHubPayloads.issueComment("created", 1, "hubot", "User", "2026-12-02T11:00:00Z"));
+        // Not even with a newer time: the mark rejects them, not only the date.
+        deliver("issues", GitHubPayloads.issue("edited", "open", "2026-12-04T10:00:00Z"));
+        deliver("issue_comment", GitHubPayloads.issueComment("created", 2, "hubot", "User", "2026-12-04T11:00:00Z"));
+        assertThat(issuesInCatalog()).isEmpty();
+        assertThat(issueMarkedDeleted()).isTrue();
+    }
+
+    @Test
+    void issueFirstKnownByItsDeletionIsNotBroughtBackByALateOpened() {
+        deliver("issues", GitHubPayloads.issue("deleted", "open", "2026-12-03T10:00:00Z"));
+        assertThat(issueMarkedDeleted()).isTrue();
+
+        deliver("issues", GitHubPayloads.issue("opened", "open", "2026-12-01T10:00:00Z"));
+        assertThat(issuesInCatalog()).isEmpty();
+        assertThat(issueMarkedDeleted()).isTrue();
+    }
+
+    @Test
+    void commentWithTheSameTimeDoesNotReopenAClosedIssue() {
+        deliver("issues", GitHubPayloads.issue("closed", "closed", "2026-12-03T10:00:00Z"));
+        deliver("issue_comment", GitHubPayloads.issueComment("created", 1, "hubot", "User", "2026-12-03T10:00:00Z"));
+
+        assertClosedAndRespondedAt("2026-12-03T10:00:00Z");
+    }
+
+    @Test
+    void closingWithTheSameTimeAsAnEarlierCommentClosesTheIssue() {
+        deliver("issue_comment", GitHubPayloads.issueComment("created", 1, "hubot", "User", "2026-12-03T10:00:00Z"));
+        deliver("issues", GitHubPayloads.issue("closed", "closed", "2026-12-03T10:00:00Z"));
+
+        assertClosedAndRespondedAt("2026-12-03T10:00:00Z");
+    }
+
+    @Test
+    void commentArrivingBeforeItsIssueStoresBoth() {
+        deliver("issue_comment", GitHubPayloads.issueComment("created", 1, "hubot", "User", "2026-12-02T10:00:00Z"));
+        assertThat(jdbc.sql("select number || ' ' || author_login || ' ' || state from github_issue")
+                .query(String.class).single()).isEqualTo("3 octocat OPEN");
+        assertThat(firstResponse()).isEqualTo("2026-12-02T10:00:00Z");
+
+        deliver("issues", GitHubPayloads.issue("opened", "open", "2026-12-01T10:00:00Z")); // arrives late
+        assertThat(issueCount()).isEqualTo(1);
+        assertThat(firstResponse()).isEqualTo("2026-12-02T10:00:00Z");
+    }
+
+    @Test
+    void ignoresCommentsOnPullRequests() {
+        String delivery = UUID.randomUUID().toString();
+        postWebhook("issue_comment", delivery, GitHubPayloads.pullRequestComment());
+
+        await().atMost(TIMEOUT).until(() -> "IGNORED".equals(inboxStatus(delivery)));
+        assertThat(issueCount()).isZero();
+    }
+
+    private void assertClosedAndRespondedAt(String time) {
+        assertThat(jdbc.sql("select state || ' ' || state_reason from github_issue").query(String.class).single())
+                .isEqualTo("CLOSED completed");
+        assertThat(issues.findOpenIssues(GitHubPayloads.REPOSITORY_ID)).isEmpty();
+        assertThat(issues.findIssuesOpenedIn(GitHubPayloads.REPOSITORY_ID, Instant.EPOCH, Instant.parse("2027-01-01T00:00:00Z")))
+                .singleElement().satisfies(issue -> {
+                    assertThat(issue.closedAt()).isEqualTo(Instant.parse(time));
+                    assertThat(issue.firstResponseAt()).isEqualTo(Instant.parse(time));
+                });
+    }
+
+    /** Numbers of the issues that either query of the catalog returns. */
+    private Set<Integer> issuesInCatalog() {
+        return Stream.concat(
+                issues.findOpenIssues(GitHubPayloads.REPOSITORY_ID).stream(),
+                issues.findIssuesOpenedIn(GitHubPayloads.REPOSITORY_ID, Instant.EPOCH, Instant.parse("2027-01-01T00:00:00Z"))
+                        .stream()).map(IssueCatalog.CatalogIssue::number).collect(Collectors.toSet());
+    }
+
+    private boolean issueMarkedDeleted() {
+        return jdbc.sql("select deleted_at is not null from github_issue").query(Boolean.class).single();
+    }
+
+    private int issueCount() {
+        return jdbc.sql("select count(*) from github_issue").query(Integer.class).single();
+    }
+
+    private String firstResponse() {
+        return jdbc.sql("select to_char(first_response_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') from github_issue")
+                .query(String.class).list().getFirst();
+    }
+
     private void deliver(String eventType, String payload) {
         String delivery = UUID.randomUUID().toString();
         postWebhook(eventType, delivery, payload);
-        await().atMost(TIMEOUT).until(() -> "PROCESSED".equals(inboxStatus(delivery)) && pendingPublications() == 0);
+        // Ignored deliveries (like comments on pull requests) are finished too.
+        await().atMost(TIMEOUT).until(() -> List.of("PROCESSED", "IGNORED").contains(inboxStatus(delivery))
+                && pendingPublications() == 0);
     }
 
     private boolean repositoryActive() {

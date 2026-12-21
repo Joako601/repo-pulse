@@ -1,5 +1,7 @@
 package com.joako601.repopulse.metrics.domain;
 
+import com.joako601.repopulse.shared.DurationSummary;
+import com.joako601.repopulse.shared.Period;
 import com.joako601.repopulse.shared.PullRequestSize;
 import java.util.Collection;
 import java.util.EnumMap;

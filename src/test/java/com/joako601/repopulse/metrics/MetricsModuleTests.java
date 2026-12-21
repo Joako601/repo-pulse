@@ -9,7 +9,7 @@ import com.joako601.repopulse.github.PullRequestCatalog.CatalogPullRequest;
 import com.joako601.repopulse.github.PullRequestCatalog.CatalogRepository;
 import com.joako601.repopulse.github.PullRequestCatalog.ImportStatus;
 import com.joako601.repopulse.metrics.application.PullRequestMetricsService;
-import com.joako601.repopulse.metrics.domain.Period;
+import com.joako601.repopulse.shared.Period;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;

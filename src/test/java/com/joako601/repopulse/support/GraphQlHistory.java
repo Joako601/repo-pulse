@@ -2,9 +2,11 @@ package com.joako601.repopulse.support;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
- * Builds GraphQL responses to the pull request history query.
+ * Builds GraphQL responses to the pull request and issue history queries.
  */
 public final class GraphQlHistory {
 
@@ -21,6 +23,15 @@ public final class GraphQlHistory {
                 {"data":{"repository":{"pullRequests":{
                   "pageInfo":{"hasNextPage":%s,"endCursor":%s},
                   "nodes":[%s]}}}}""".formatted(nextCursor != null, quoted(nextCursor), String.join(",", nodes));
+    }
+
+    /** A page of issues; {@code nextCursor} is null on the last one. */
+    public static String issuePage(String nextCursor, IssueNode... issues) {
+        return """
+                {"data":{"repository":{"issues":{
+                  "pageInfo":{"hasNextPage":%s,"endCursor":%s},
+                  "nodes":[%s]}}}}""".formatted(nextCursor != null, quoted(nextCursor),
+                Stream.of(issues).map(IssueNode::toJson).collect(Collectors.joining(",")));
     }
 
     public static String error(String type, String message) {
@@ -40,6 +51,48 @@ public final class GraphQlHistory {
         return """
                 {"fullDatabaseId":"%d","author":{"__typename":"%s","login":"%s"},"state":"%s","submittedAt":"%s"}"""
                 .formatted(id, type, login, state, submittedAt);
+    }
+
+    /** Opened by the user octocat. */
+    public static IssueNode openIssue(int number, String createdAt, String updatedAt) {
+        return new IssueNode(number, actor("User", "octocat"), "OPEN", null, createdAt, updatedAt, null, List.of());
+    }
+
+    public static String comment(String actor, String createdAt) {
+        return """
+                {"author":%s,"createdAt":"%s"}""".formatted(actor, createdAt);
+    }
+
+    /** The login of a bot has no {@code [bot]} suffix in GraphQL. */
+    public static String actor(String type, String login) {
+        return """
+                {"__typename":"%s","login":"%s"}""".formatted(type, login);
+    }
+
+    /** The id is 5000 + number, as a string like that of a pull request. */
+    public record IssueNode(int number, String author, String state, String stateReason, String createdAt,
+            String updatedAt, String closedAt, List<String> comments) {
+
+        /** @param author see {@link #actor}, or "null" if the account was deleted */
+        public IssueNode by(String author) {
+            return new IssueNode(number, author, state, stateReason, createdAt, updatedAt, closedAt, comments);
+        }
+
+        public IssueNode closed(String stateReason, String closedAt) {
+            return new IssueNode(number, author, "CLOSED", stateReason, createdAt, updatedAt, closedAt, comments);
+        }
+
+        public IssueNode withComments(String... comments) {
+            return new IssueNode(number, author, state, stateReason, createdAt, updatedAt, closedAt, List.of(comments));
+        }
+
+        String toJson() {
+            return """
+                    {"fullDatabaseId":"%d","number":%d,"author":%s,"state":"%s","stateReason":%s,
+                     "createdAt":"%s","updatedAt":"%s","closedAt":%s,"comments":{"nodes":[%s]}}"""
+                    .formatted(5000 + number, number, author, state, quoted(stateReason), createdAt, updatedAt,
+                            quoted(closedAt), String.join(",", comments));
+        }
     }
 
     /** The id is 1000 + number, as a string: that is how GraphQL serializes BigInt. */

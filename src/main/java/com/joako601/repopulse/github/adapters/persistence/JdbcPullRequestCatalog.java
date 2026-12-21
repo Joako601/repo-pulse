@@ -27,7 +27,7 @@ class JdbcPullRequestCatalog implements PullRequestCatalog {
     private static final String REPOSITORIES = """
             select r.id, r.installation_id, r.owner, r.name, r.private, h.data_since, h.completed_at, h.attempts
             from github_repository r
-            left join github_history_sync h on h.repository_id = r.id
+            left join github_history_sync h on h.repository_id = r.id and h.kind = 'PULL_REQUESTS'
             where r.active and r.installation_id is not null
             """;
 
@@ -110,6 +110,29 @@ class JdbcPullRequestCatalog implements PullRequestCatalog {
     }
 
     @Override
+    public int countOpenPullRequestsNotUpdatedSince(long repositoryId, Instant since) {
+        return jdbc.sql("""
+                        select count(*) from github_pull_request
+                        where repository_id = :id and state = 'OPEN' and gh_updated_at < :since
+                        """)
+                .param("id", repositoryId)
+                .param("since", since.atOffset(ZoneOffset.UTC))
+                .query(Integer.class).single();
+    }
+
+    @Override
+    public List<String> findMergedTitles(long repositoryId, Instant from, Instant to) {
+        return jdbc.sql("""
+                        select title from github_pull_request
+                        where repository_id = :id and merged_at >= :from and merged_at < :to
+                        """)
+                .param("id", repositoryId)
+                .param("from", from.atOffset(ZoneOffset.UTC))
+                .param("to", to.atOffset(ZoneOffset.UTC))
+                .query(String.class).list();
+    }
+
+    @Override
     public List<CatalogMergedPullRequest> findMergedPullRequests(long repositoryId, String baseBranch) {
         return jdbc.sql("""
                         select number, title, breaking_change, merge_commit_sha
@@ -126,10 +149,14 @@ class JdbcPullRequestCatalog implements PullRequestCatalog {
 
     private static CatalogRepository toRepository(ResultSet rs, int row) throws SQLException {
         Instant completedAt = instant(rs, "completed_at");
-        ImportStatus status = completedAt != null ? ImportStatus.COMPLETE
-                : rs.getInt("attempts") > 0 ? ImportStatus.FAILING : ImportStatus.IMPORTING;
         return new CatalogRepository(rs.getLong("id"), rs.getLong("installation_id"), rs.getString("owner"),
-                rs.getString("name"), rs.getBoolean("private"), status, instant(rs, "data_since"), completedAt);
+                rs.getString("name"), rs.getBoolean("private"), importStatus(rs), instant(rs, "data_since"), completedAt);
+    }
+
+    /** From the {@code completed_at} and {@code attempts} of a history import. */
+    static ImportStatus importStatus(ResultSet rs) throws SQLException {
+        return rs.getObject("completed_at") != null ? ImportStatus.COMPLETE
+                : rs.getInt("attempts") > 0 ? ImportStatus.FAILING : ImportStatus.IMPORTING;
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

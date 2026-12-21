@@ -8,8 +8,8 @@ time and acts on them.
   sizes and more, through a [REST API](#metrics-api).
 - **Writes** the changelog of what is not released yet and keeps a [draft release](#changelogs-and-releases)
   with it, ready for you to publish.
-
-**Planned:** a health dashboard per repository.
+- **Rates** the [health](#repository-health) of each repository from its pull requests, issues, releases,
+  CI and dependencies.
 
 ## Labels
 
@@ -78,12 +78,15 @@ flowchart LR
             CHANGELOG["GET .../changelog"]
             DRAFTS[Draft release updates]
         end
+        subgraph health
+            HEALTH["GET .../health"]
+        end
     end
 
     subgraph DB[PostgreSQL]
         INBOX[(webhook_inbox)]
         EVENTS[(event_publication)]
-        TABLES[(repositories, pull requests, reviews)]
+        TABLES[(repositories, pull requests, reviews, issues)]
     end
 
     WEB -- "store, then 202" --> INBOX
@@ -104,6 +107,11 @@ flowchart LR
     TABLES --> DRAFTS
     CLIENT[API client] -- "API key" --> METRICS
     CLIENT -- "API key" --> CHANGELOG
+    CLIENT -- "API key" --> HEALTH
+    HEALTH --> API
+    HEALTH --> METRICS
+    HEALTH --> CHANGELOG
+    TABLES --> HEALTH
 ```
 
 - **Nothing is lost:** a webhook is stored before it is acknowledged. Failures are retried with
@@ -115,10 +123,11 @@ flowchart LR
 | Module | Responsibility |
 |---|---|
 | `ingestion` | Webhook endpoint, signature check, inbox, and translation of payloads into domain events |
-| `github` | App authentication, API clients, history import, and stored repositories, pull requests and reviews |
+| `github` | App authentication, API clients, history import, and stored repositories, pull requests, reviews and issues |
 | `labeling` | Labeling rules and their application |
 | `metrics` | Pull request metrics and their REST API |
 | `changelog` | Release notes, next version, their REST API and draft releases |
+| `health` | Repository health and its REST API |
 | `shared` | API keys, clock, scheduling, event retries and common types |
 
 Inside each module: `domain` (plain Java), `application` (use cases) and `adapters`.
@@ -135,8 +144,10 @@ Inside each module: `domain` (plain Java), `application` (use cases) and `adapte
    - Contents: Read and write, for [changelogs and releases](#changelogs-and-releases). GitHub has no
      narrower permission for releases: this one also allows changing code, which the App never does.
      Read-only is enough to query changelogs without drafts; without it, everything else works
+   - Checks, Commit statuses and Dependabot alerts: Read-only, for [repository health](#repository-health).
+     Without one of them, only its indicators are unknown
    - Metadata: Read-only
-5. **Subscribe to events:** Pull request and Pull request review. Installation events arrive without subscribing.
+5. **Subscribe to events:** Pull request, Pull request review, Issues and Issue comment. Installation events arrive without subscribing.
 6. Create the App, note its **App ID** and generate a **private key**, which downloads a `.pem` file.
 7. **Install App** on the repositories you want to use it with.
 
@@ -243,6 +254,40 @@ maximum is 366.
 Times are the median, 75th and 90th percentiles in hours. `pullRequests` is how many were measured:
 with few, the percentiles say little.
 
+## Repository health
+
+```bash
+curl -H "Authorization: Bearer $KEY" "$API/OWNER/REPO/health"
+```
+
+It takes the same key, `from` and `to` as the [metrics](#metrics-api). The answer has an overall `status`,
+the worst among the indicators, and for each one its value, its limits and a `detail`:
+
+| Indicator | What it looks at | Warning | Critical |
+|---|---|---|---|
+| `TIME_TO_MERGE` | Median, of those merged in the period | > 48 h | > 7 days |
+| `TIME_TO_FIRST_REVIEW` | Median, of those opened in the period | > 24 h | > 3 days |
+| `MERGED_WITHOUT_REVIEW` | Share of those merged | > 25% | > 50% |
+| `LARGE_PULL_REQUESTS` | Share of L and XL among those merged | > 20% | > 40% |
+| `STALE_PULL_REQUESTS` | Open and without changes for 14 days | 1 | 5 |
+| `CONVENTIONAL_TITLES` | Share of those merged | < 80% | < 50% |
+| `UNRELEASED_CHANGES` | Days since the last version, if there are pull requests or commits after it | > 30 | > 90 |
+| `DEFAULT_BRANCH_CHECKS` | CI of the last commit of the main branch | Running | Failing |
+| `FAILING_PULL_REQUESTS` | Open with failing checks | 1 | 5 |
+| `DEPENDENCY_ALERTS` | Open Dependabot alerts | Any high, or alerts turned off | Any critical |
+| `TIME_TO_FIRST_RESPONSE` | Median, of the issues opened in the period | > 48 h | > 7 days |
+| `UNANSWERED_ISSUES` | Open for 7 days without a response | 1 | 5 |
+| `HISTORY_IMPORT` | Import of past pull requests and issues | In progress | Failing |
+
+- **`UNKNOWN`** means it could not be calculated, and `detail` says why: a missing permission, an import
+  that has not finished, or fewer than 5 cases for a median or percentage. It does not affect the overall
+  status.
+- **A response** to an issue is a comment by someone other than its author or a bot. Issues opened by bots
+  are left out.
+- **To change a limit**, set both values, for example
+  `APP_HEALTH_TIMETOMERGE_WARNING=24h` and `APP_HEALTH_TIMETOMERGE_CRITICAL=72h`. The names are in the
+  `HealthProperties` class.
+
 ## Configuration
 
 Secrets are read only from the environment.
@@ -261,7 +306,7 @@ Secrets are read only from the environment.
 | `GITHUB_API_URL`, `GITHUB_GRAPHQL_URL` | No | For GitHub Enterprise Server |
 
 Other settings (`app.webhook.*`, `app.inbox.*`, `app.events.*`, `app.github.*`, `app.history.*`,
-`app.releases.*`) have defaults, documented in their `*Properties` classes.
+`app.releases.*`, `app.health.*`) have defaults, documented in their `*Properties` classes.
 
 ## Development
 

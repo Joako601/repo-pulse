@@ -155,6 +155,58 @@ public final class GitHubPayloads {
         return JSON.writeValueAsString(root);
     }
 
+    /**
+     * An {@code issues} webhook for issue #3, opened by octocat. Its title and text must never be stored.
+     */
+    public static String issue(String action, String state, String updatedAt) {
+        ObjectNode root = JSON.createObjectNode();
+        root.put("action", action);
+        root.set("issue", issueNode(state, updatedAt));
+        root.set("repository", repositoryNode());
+        root.set("installation", JSON.createObjectNode().put("id", INSTALLATION_ID).put("node_id", "MDIz"));
+        root.set("sender", JSON.createObjectNode().put("login", "octocat").put("id", 1));
+        return JSON.writeValueAsString(root);
+    }
+
+    /** An {@code issue_comment} webhook on issue #3. */
+    public static String issueComment(String action, long commentId, String author, String userType, String createdAt) {
+        ObjectNode root = (ObjectNode) JSON.readTree(issue(action, "open", createdAt));
+        ObjectNode comment = root.putObject("comment");
+        comment.put("id", commentId);
+        comment.put("body", "Comment text that must not be stored");
+        comment.put("created_at", createdAt);
+        comment.put("updated_at", createdAt);
+        comment.set("user", JSON.createObjectNode().put("login", author).put("id", 2).put("type", userType));
+        return JSON.writeValueAsString(root);
+    }
+
+    /** The same comment on a pull request: its issue has a {@code pull_request} field. */
+    public static String pullRequestComment() {
+        ObjectNode root = (ObjectNode) JSON.readTree(issueComment("created", 9, "hubot", "User", "2026-12-02T10:00:00Z"));
+        ((ObjectNode) root.get("issue")).set("pull_request", JSON.createObjectNode().put("url", "https://example.test/pulls/3"));
+        return JSON.writeValueAsString(root);
+    }
+
+    private static ObjectNode issueNode(String state, String updatedAt) {
+        ObjectNode issue = JSON.createObjectNode();
+        issue.put("id", 777_000_003L);
+        issue.put("number", 3);
+        issue.put("title", "Issue title that must not be stored");
+        issue.put("body", "Issue text that must not be stored");
+        issue.put("state", state);
+        issue.put("created_at", "2026-12-01T10:00:00Z");
+        issue.put("updated_at", updatedAt);
+        if ("closed".equals(state)) {
+            issue.put("closed_at", updatedAt);
+            issue.put("state_reason", "completed");
+        } else {
+            issue.putNull("closed_at");
+            issue.putNull("state_reason");
+        }
+        issue.set("user", JSON.createObjectNode().put("login", "octocat").put("id", 1).put("type", "User"));
+        return issue;
+    }
+
     public static String ping() {
         return """
                 {"zen":"Keep it logically awesome.","hook_id":1,"hook":{"type":"App"}}""";

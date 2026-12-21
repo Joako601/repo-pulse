@@ -3,6 +3,7 @@ package com.joako601.repopulse.metrics.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import com.joako601.repopulse.shared.Period;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 

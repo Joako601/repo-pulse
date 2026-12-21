@@ -1,0 +1,34 @@
+query issueHistory($owner: String!, $name: String!, $pageSize: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    # Title and body are not requested: they are never needed. Pull requests are a separate connection.
+    issues(first: $pageSize, after: $cursor, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      nodes {
+        fullDatabaseId
+        number
+        author {
+          __typename
+          login
+        }
+        state
+        stateReason
+        createdAt
+        updatedAt
+        closedAt
+        # Oldest first. A first response beyond these is missed, in exchange for a cheap query.
+        comments(first: 20) {
+          nodes {
+            author {
+              __typename
+              login
+            }
+            createdAt
+          }
+        }
+      }
+    }
+  }
+}

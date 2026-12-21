@@ -1,6 +1,10 @@
 package com.joako601.repopulse.github.adapters.graphql;
 
-import com.joako601.repopulse.github.GitHubApiException;
+import static com.joako601.repopulse.github.adapters.graphql.Actor.isBot;
+import static com.joako601.repopulse.github.adapters.graphql.Actor.login;
+import static com.joako601.repopulse.github.adapters.graphql.GraphQlPages.present;
+
+import com.joako601.repopulse.github.adapters.graphql.GraphQlPages.PageInfo;
 import com.joako601.repopulse.github.application.PullRequestHistory;
 import com.joako601.repopulse.github.domain.PullRequest;
 import com.joako601.repopulse.github.domain.PullRequestReview;
@@ -9,25 +13,14 @@ import com.joako601.repopulse.github.domain.ReviewState;
 import com.joako601.repopulse.shared.ConventionalTitle;
 import com.joako601.repopulse.shared.RepositoryRef;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Stream;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.graphql.ResponseError;
-import org.springframework.graphql.client.ClientGraphQlResponse;
-import org.springframework.graphql.client.ClientResponseField;
 
 /**
  * Reads pull request history through GraphQL: one request returns a page of pull requests with their
  * reviews, which over REST would take one or two more requests per pull request.
  */
 public class GraphQlPullRequestHistory implements PullRequestHistory {
-
-    private static final Logger log = LoggerFactory.getLogger(GraphQlPullRequestHistory.class);
-    private static final String BOT_SUFFIX = "[bot]";
 
     private final GitHubGraphQlClientFactory clients;
 
@@ -37,29 +30,11 @@ public class GraphQlPullRequestHistory implements PullRequestHistory {
 
     @Override
     public Page fetch(RepositoryRef repository, long repositoryId, String cursor, int pageSize) {
-        Map<String, Object> variables = new HashMap<>();
-        variables.put("owner", repository.owner());
-        variables.put("name", repository.name());
-        variables.put("pageSize", pageSize);
-        variables.put("cursor", cursor);
-
-        ClientGraphQlResponse response = clients.forInstallation(repository.installationId())
-                .documentName("pullRequestHistory")
-                .variables(variables)
-                .executeSync();
-        ClientResponseField field = response.field("repository.pullRequests");
-        if (field.getValue() == null) {
-            throw new GitHubApiException(200, "GitHub GraphQL returned no pull requests for %s: %s"
-                    .formatted(repository.fullName(), describe(response.getErrors())));
-        }
-        if (!response.getErrors().isEmpty()) {
-            // Partial answer: keep what came rather than blocking the whole repository.
-            log.warn("GitHub GraphQL answered partially for {}: {}", repository.fullName(), describe(response.getErrors()));
-        }
-        Connection connection = field.toEntity(Connection.class);
+        Connection connection = GraphQlPages.fetch(clients, "pullRequestHistory", "pullRequests", repository, cursor,
+                pageSize, Connection.class);
         return new Page(
                 present(connection.nodes()).map(node -> toEntry(node, repositoryId)).toList(),
-                connection.pageInfo().hasNextPage() ? connection.pageInfo().endCursor() : null);
+                connection.pageInfo().nextCursor());
     }
 
     private static Entry toEntry(PullRequestNode node, long repositoryId) {
@@ -84,33 +59,9 @@ public class GraphQlPullRequestHistory implements PullRequestHistory {
                 pullRequestId, login(node.author()), isBot(node.author()), state, node.submittedAt()));
     }
 
-    /** GraphQL drops the {@code [bot]} suffix that webhooks and REST include; restore it to match them. */
-    private static String login(Actor actor) {
-        if (actor == null) {
-            return null;
-        }
-        return isBot(actor) && !actor.login().endsWith(BOT_SUFFIX) ? actor.login() + BOT_SUFFIX : actor.login();
-    }
-
-    private static boolean isBot(Actor actor) {
-        return actor != null && "Bot".equals(actor.__typename());
-    }
-
-    private static <T> Stream<T> present(List<T> nodes) {
-        return nodes == null ? Stream.empty() : nodes.stream().filter(Objects::nonNull);
-    }
-
-    private static String describe(List<ResponseError> errors) {
-        return errors.isEmpty() ? "no error given"
-                : String.join("; ", errors.stream().limit(3).map(ResponseError::getMessage).toList());
-    }
-
     // Shape of the response to graphql-documents/pullRequestHistory.graphql
 
     record Connection(PageInfo pageInfo, List<PullRequestNode> nodes) {
-    }
-
-    record PageInfo(boolean hasNextPage, String endCursor) {
     }
 
     record PullRequestNode(long fullDatabaseId, int number, String title, String body, Actor author, String state, boolean isDraft,
@@ -120,9 +71,6 @@ public class GraphQlPullRequestHistory implements PullRequestHistory {
     }
 
     record Commit(String oid) {
-    }
-
-    record Actor(String __typename, String login) {
     }
 
     record ReadyForReviewItems(List<ReadyForReview> nodes) {

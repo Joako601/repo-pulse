@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.joako601.repopulse.github.GitHubApiException;
 import com.joako601.repopulse.github.GitHubReleases;
 import com.joako601.repopulse.shared.RepositoryRef;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -37,6 +38,12 @@ public class RestGitHubReleases implements GitHubReleases {
     public String headCommit(RepositoryRef repository, String branch) {
         return client.get(repository.installationId(), BranchResponse.class, "/repos/{owner}/{repo}/branches/{branch}",
                 repository.owner(), repository.name(), branch).commit().sha();
+    }
+
+    @Override
+    public Instant commitDate(RepositoryRef repository, String sha) {
+        return client.get(repository.installationId(), CommitDetailResponse.class, "/repos/{owner}/{repo}/commits/{sha}",
+                repository.owner(), repository.name(), sha).commit().committer().date();
     }
 
     @Override
@@ -135,6 +142,15 @@ public class RestGitHubReleases implements GitHubReleases {
     record CommitRef(String sha) {
     }
 
+    record CommitDetailResponse(GitCommit commit) {
+    }
+
+    record GitCommit(Signature committer) {
+    }
+
+    record Signature(Instant date) {
+    }
+
     record TagResponse(String name, CommitRef commit) {
     }
 
@@ -145,11 +161,12 @@ public class RestGitHubReleases implements GitHubReleases {
     }
 
     record ReleaseResponse(long id, @JsonProperty("tag_name") String tagName, String name, String body,
-            @JsonProperty("target_commitish") String targetCommitish, boolean draft, Author author) {
+            @JsonProperty("target_commitish") String targetCommitish, boolean draft, Author author,
+            @JsonProperty("published_at") Instant publishedAt) {
 
         Release toRelease() {
             return new Release(id, tagName, name, body, targetCommitish, draft,
-                    author != null && "Bot".equals(author.type()));
+                    author != null && "Bot".equals(author.type()), publishedAt);
         }
     }
 

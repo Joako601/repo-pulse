@@ -4,6 +4,10 @@ import com.joako601.repopulse.ingestion.domain.InboxEvent;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived.Account;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived.RepositorySummary;
+import com.joako601.repopulse.ingestion.events.IssueCommentWebhookReceived;
+import com.joako601.repopulse.ingestion.events.IssueCommentWebhookReceived.Comment;
+import com.joako601.repopulse.ingestion.events.IssueInfo;
+import com.joako601.repopulse.ingestion.events.IssueWebhookReceived;
 import com.joako601.repopulse.ingestion.events.PullRequestInfo;
 import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived;
 import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived.Review;
@@ -42,6 +46,8 @@ public class WebhookEventTranslator {
         return switch (event.eventType()) {
             case "pull_request" -> Optional.of(pullRequest(event, read(event)));
             case "pull_request_review" -> Optional.of(pullRequestReview(event, read(event)));
+            case "issues" -> Optional.of(issue(event, read(event)));
+            case "issue_comment" -> issueComment(event, read(event));
             case "installation" -> Optional.of(installation(event, read(event)));
             case "installation_repositories" -> Optional.of(installationRepositories(event, read(event)));
             default -> Optional.empty();
@@ -71,7 +77,7 @@ public class WebhookEventTranslator {
                 new Review(
                         requiredLong(review, "id"),
                         text(review.path("user"), "login"),
-                        "Bot".equals(text(review.path("user"), "type")),
+                        isBot(review.path("user")),
                         requiredText(review, "state"),
                         requiredInstant(review, "submitted_at")));
     }
@@ -99,6 +105,41 @@ public class WebhookEventTranslator {
                 ConventionalTitle.announcesBreakingChange(text(pr, "title"), text(pr, "body")),
                 // While open, GitHub reports here a temporary commit that only tests the merge.
                 merged ? text(pr, "merge_commit_sha") : null);
+    }
+
+    private IssueWebhookReceived issue(InboxEvent event, JsonNode root) {
+        return new IssueWebhookReceived(event.deliveryId(), requiredText(root, "action"), installationId(root),
+                repository(required(root, "repository")), issueInfo(required(root, "issue")));
+    }
+
+    /** Empty for comments on pull requests, which GitHub also reports as issue comments. */
+    private Optional<Object> issueComment(InboxEvent event, JsonNode root) {
+        JsonNode issue = required(root, "issue");
+        if (!issue.path("pull_request").isMissingNode()) {
+            return Optional.empty();
+        }
+        JsonNode comment = required(root, "comment");
+        return Optional.of(new IssueCommentWebhookReceived(event.deliveryId(), requiredText(root, "action"),
+                installationId(root), repository(required(root, "repository")), issueInfo(issue),
+                new Comment(requiredLong(comment, "id"), text(comment.path("user"), "login"),
+                        isBot(comment.path("user")), requiredInstant(comment, "created_at"))));
+    }
+
+    private static IssueInfo issueInfo(JsonNode issue) {
+        return new IssueInfo(
+                requiredLong(issue, "id"),
+                (int) requiredLong(issue, "number"),
+                text(issue.path("user"), "login"),
+                isBot(issue.path("user")),
+                requiredText(issue, "state"),
+                text(issue, "state_reason"),
+                requiredInstant(issue, "created_at"),
+                requiredInstant(issue, "updated_at"),
+                instant(issue, "closed_at"));
+    }
+
+    private static boolean isBot(JsonNode user) {
+        return "Bot".equals(text(user, "type"));
     }
 
     private InstallationWebhookReceived installation(InboxEvent event, JsonNode root) {

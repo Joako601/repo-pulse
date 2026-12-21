@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.joako601.repopulse.ingestion.domain.InboxEvent;
 import com.joako601.repopulse.ingestion.events.InstallationWebhookReceived;
+import com.joako601.repopulse.ingestion.events.IssueCommentWebhookReceived;
+import com.joako601.repopulse.ingestion.events.IssueWebhookReceived;
 import com.joako601.repopulse.ingestion.events.PullRequestInfo;
 import com.joako601.repopulse.ingestion.events.PullRequestReviewWebhookReceived;
 import com.joako601.repopulse.ingestion.events.PullRequestWebhookReceived;
@@ -124,6 +126,40 @@ class WebhookEventTranslatorTest {
             assertThat(e.repositoriesRemoved()).extracting(InstallationWebhookReceived.RepositorySummary::id)
                     .containsExactly(1001L);
         });
+    }
+
+    @Test
+    void translatesIssueEventWithoutItsText() {
+        var event = translator.translate(inbox("issues", GitHubPayloads.issue("closed", "closed", "2026-12-03T10:00:00Z")));
+
+        assertThat(event).get().isInstanceOfSatisfying(IssueWebhookReceived.class, e -> {
+            assertThat(e.action()).isEqualTo("closed");
+            assertThat(e.repository().id()).isEqualTo(GitHubPayloads.REPOSITORY_ID);
+            assertThat(e.issue().number()).isEqualTo(3);
+            assertThat(e.issue().authorLogin()).isEqualTo("octocat");
+            assertThat(e.issue().authorIsBot()).isFalse();
+            assertThat(e.issue().state()).isEqualTo("closed");
+            assertThat(e.issue().stateReason()).isEqualTo("completed");
+            assertThat(e.issue().createdAt()).isEqualTo(Instant.parse("2026-12-01T10:00:00Z"));
+            assertThat(e.issue().closedAt()).isEqualTo(Instant.parse("2026-12-03T10:00:00Z"));
+            assertThat(e.toString()).doesNotContain("must not be stored");
+        });
+    }
+
+    @Test
+    void translatesCommentsOnIssuesButNotOnPullRequests() {
+        var event = translator.translate(inbox("issue_comment",
+                GitHubPayloads.issueComment("created", 9, "dependabot[bot]", "Bot", "2026-12-02T10:00:00Z")));
+
+        assertThat(event).get().isInstanceOfSatisfying(IssueCommentWebhookReceived.class, e -> {
+            assertThat(e.issue().number()).isEqualTo(3);
+            assertThat(e.comment().id()).isEqualTo(9);
+            assertThat(e.comment().authorLogin()).isEqualTo("dependabot[bot]");
+            assertThat(e.comment().authorIsBot()).isTrue();
+            assertThat(e.comment().createdAt()).isEqualTo(Instant.parse("2026-12-02T10:00:00Z"));
+            assertThat(e.toString()).doesNotContain("must not be stored");
+        });
+        assertThat(translator.translate(inbox("issue_comment", GitHubPayloads.pullRequestComment()))).isEmpty();
     }
 
     @Test

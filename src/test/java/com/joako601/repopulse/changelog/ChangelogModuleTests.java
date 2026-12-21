@@ -72,7 +72,8 @@ class ChangelogModuleTests {
                 List.of(new CatalogMergedPullRequest(7, "feat: start", false, "c1")));
         given(releases.defaultBranch(REPO)).willReturn("main");
         given(releases.headCommit(REPO, "main")).willReturn("c1");
-        given(releases.createDraft(any(), any())).willReturn(new Release(50, "v0.1.0", "v0.1.0", "", "c1", true, true));
+        given(releases.createDraft(any(), any())).willReturn(
+                new Release(50, "v0.1.0", "v0.1.0", "", "c1", true, true, null));
 
         scenario.publish(new PullRequestMerged(1, REPO, 7, true))
                 .andWaitForStateChange(draftReleases::updateNext)

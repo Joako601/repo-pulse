@@ -1,0 +1,23 @@
+query repositoryChecks($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    # Null in an empty repository.
+    defaultBranchRef {
+      target {
+        ... on Commit {
+          statusCheckRollup {
+            state
+          }
+        }
+      }
+    }
+    pullRequests(states: OPEN, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      totalCount
+      nodes {
+        number
+        statusCheckRollup {
+          state
+        }
+      }
+    }
+  }
+}

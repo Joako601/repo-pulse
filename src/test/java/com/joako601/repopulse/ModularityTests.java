@@ -18,7 +18,7 @@ class ModularityTests {
     @Test
     void detectsExpectedModules() {
         assertThat(MODULES.stream().map(ApplicationModule::getIdentifier).map(Object::toString))
-                .containsExactlyInAnyOrder("shared", "ingestion", "github", "labeling", "metrics", "changelog");
+                .containsExactlyInAnyOrder("shared", "ingestion", "github", "labeling", "metrics", "changelog", "health");
     }
 
     @Test

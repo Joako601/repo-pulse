@@ -30,6 +30,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -73,6 +74,16 @@ class RestGitHubReleasesTest {
     }
 
     @Test
+    void theDateOfACommitIsThatOfItsCommitter() {
+        // The author date stays the original one when a commit is rebased or cherry-picked.
+        github.stubFor(get(urlEqualTo(PATH + "/commits/abc")).willReturn(okJson("""
+                {"sha":"abc","commit":{"author":{"name":"octocat","date":"2026-11-01T10:00:00Z"},
+                 "committer":{"name":"GitHub","date":"2026-12-01T12:30:00Z"}}}""")));
+
+        assertThat(releases.commitDate(REPO, "abc")).isEqualTo(Instant.parse("2026-12-01T12:30:00Z"));
+    }
+
+    @Test
     void followsPagesOfTagsAndCommits() {
         github.stubFor(get(urlEqualTo(PATH + "/tags?per_page=100")).willReturn(
                 okJson("[{\"name\":\"v1.0.0\",\"commit\":{\"sha\":\"a\"}}]").withHeader("Link", next("/tags?page=2"))));
@@ -104,7 +115,7 @@ class RestGitHubReleasesTest {
         var content = new DraftContent("v1.1.0", "v1.1.0", "notes", "abc");
 
         assertThat(releases.createDraft(REPO, content)).isEqualTo(new Release(5, "v1.1.0", "v1.1.0", "notes", "abc",
-                true, true));
+                true, true, null));
         releases.updateDraft(REPO, 5, content);
 
         github.verify(postRequestedFor(urlEqualTo(PATH + "/releases"))
@@ -114,6 +125,22 @@ class RestGitHubReleasesTest {
         // Sending "draft" could unpublish a release published a moment before.
         github.verify(patchRequestedFor(urlEqualTo(PATH + "/releases/5")).withRequestBody(equalToJson("""
                 {"tag_name":"v1.1.0","name":"v1.1.0","body":"notes","target_commitish":"abc"}""")));
+    }
+
+    @Test
+    void readsWhenAReleaseWasPublished() {
+        github.stubFor(get(urlEqualTo(PATH + "/releases/5")).willReturn(okJson("""
+                {"id":5,"tag_name":"v1.1.0","name":"v1.1.0","body":"notes","target_commitish":"abc","draft":false,
+                 "created_at":"2026-11-30T08:00:00Z","published_at":"2026-12-01T12:30:00Z",
+                 "author":{"login":"octocat","type":"User"}}""")));
+        github.stubFor(get(urlEqualTo(PATH + "/releases/6")).willReturn(okJson("""
+                {"id":6,"tag_name":"v1.2.0","name":"v1.2.0","body":"notes","target_commitish":"abc","draft":true,
+                 "created_at":"2026-11-30T08:00:00Z","published_at":null,"author":{"login":"octocat","type":"User"}}""")));
+
+        assertThat(releases.findRelease(REPO, 5)).contains(new Release(5, "v1.1.0", "v1.1.0", "notes", "abc", false,
+                false, Instant.parse("2026-12-01T12:30:00Z")));
+        assertThat(releases.findRelease(REPO, 6)).hasValueSatisfying(
+                draft -> assertThat(draft.publishedAt()).isNull());
     }
 
     @Test

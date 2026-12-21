@@ -1,6 +1,7 @@
 package com.joako601.repopulse.github;
 
 import com.joako601.repopulse.shared.RepositoryRef;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -16,6 +17,8 @@ public interface GitHubReleases {
 
     /** SHA of the last commit of the branch. */
     String headCommit(RepositoryRef repository, String branch);
+
+    Instant commitDate(RepositoryRef repository, String sha);
 
     List<Tag> listTags(RepositoryRef repository);
 
@@ -39,11 +42,12 @@ public interface GitHubReleases {
     }
 
     /**
+     * @param publishedAt  null while it is a draft
      * @param targetCommit commit or branch to tag when the release is published
      * @param createdByApp whether an App created it, rather than a person
      */
     record Release(long id, String tagName, String name, String body, String targetCommit, boolean draft,
-            boolean createdByApp) {
+            boolean createdByApp, Instant publishedAt) {
     }
 
     record DraftContent(String tagName, String name, String body, String targetCommit) {
