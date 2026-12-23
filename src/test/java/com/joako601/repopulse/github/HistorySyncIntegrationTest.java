@@ -171,6 +171,29 @@ class HistorySyncIntegrationTest extends IntegrationTest {
         assertThat(syncStore.advance(second, "PAGE-2", now)).isTrue();
     }
 
+    /**
+     * PostgreSQL chose a plan that claimed both when its statistics were from when there was one import,
+     * and the first one due was also stored first.
+     */
+    @Test
+    void claimsOneImportAtATimeWhenTheStatisticsAreOutdated() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Instant leaseUntil = now.plusSeconds(60);
+        syncStore.enqueueNewRepositories(now, now);
+        jdbc.sql("delete from github_history_sync where kind = 'ISSUES'").update();
+        jdbc.sql("analyze github_history_sync").update();
+        assertThat(syncStore.enqueueNewRepositories(now, now)).as("only the missing one").isOne();
+
+        var first = syncStore.claimNext(now, leaseUntil).orElseThrow();
+        assertThat(first.kind()).isEqualTo(PULL_REQUESTS);
+        assertThat(claimedKinds()).containsExactly("PULL_REQUESTS");
+
+        var second = syncStore.claimNext(now, leaseUntil).orElseThrow();
+        assertThat(second.kind()).isEqualTo(ISSUES);
+        assertThat(claimedKinds()).containsExactlyInAnyOrder("PULL_REQUESTS", "ISSUES");
+        assertThat(syncStore.claimNext(now, leaseUntil)).isEmpty();
+    }
+
     @Test
     void suspendedInstallationsWaitAndAreImportedAgainAfterwards() {
         stubPage(null, okJson(GraphQlHistory.page(null)));
@@ -423,6 +446,11 @@ class HistorySyncIntegrationTest extends IntegrationTest {
         assertThat(jdbc.sql("select next_run_at from github_history_sync where kind = :kind and locked_until is null")
                 .param("kind", kind.name()).query(OffsetDateTime.class).optional())
                 .hasValueSatisfying(nextRunAt -> assertThat(nextRunAt.toInstant()).isEqualTo(until));
+    }
+
+    private List<String> claimedKinds() {
+        return jdbc.sql("select kind from github_history_sync where locked_until is not null")
+                .query(String.class).list();
     }
 
     /** Every column. */

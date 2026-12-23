@@ -44,12 +44,10 @@ class JdbcHistorySyncStore implements HistorySyncStore {
 
     @Override
     public Optional<Task> claimNext(Instant now, Instant leaseUntil) {
+        // MATERIALIZED picks the row once. As a subquery in FROM, PostgreSQL may run it again for each row
+        // of the table, and SKIP LOCKED then returns a different one each time: several would be claimed.
         return jdbc.sql("""
-                        update github_history_sync s
-                        set locked_until    = :leaseUntil,
-                            pass_started_at = case when s.cursor is null then :now else s.pass_started_at end,
-                            updated_at      = now()
-                        from (
+                        with due as materialized (
                             select h.repository_id, h.kind, r.owner, r.name, r.installation_id
                             from github_history_sync h
                             join github_repository r on r.id = h.repository_id
@@ -62,7 +60,12 @@ class JdbcHistorySyncStore implements HistorySyncStore {
                             order by h.next_run_at, h.repository_id, h.kind desc -- pull requests first
                             limit 1
                             for update of h skip locked
-                        ) due
+                        )
+                        update github_history_sync s
+                        set locked_until    = :leaseUntil,
+                            pass_started_at = case when s.cursor is null then :now else s.pass_started_at end,
+                            updated_at      = now()
+                        from due
                         where s.repository_id = due.repository_id and s.kind = due.kind
                         returning s.*, due.owner, due.name, due.installation_id
                         """)

@@ -17,12 +17,15 @@ import static com.joako601.repopulse.support.GitHubStubs.REPO_PATH;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.joako601.repopulse.changelog.application.DraftReleaseService;
+import com.joako601.repopulse.changelog.application.DraftStore;
 import com.joako601.repopulse.changelog.domain.ReleaseDraft;
 import com.joako601.repopulse.changelog.domain.SemanticVersion;
 import com.joako601.repopulse.support.GitHubPayloads;
 import com.joako601.repopulse.support.GitHubPayloads.Pr;
 import com.joako601.repopulse.support.GitHubReleaseStubs;
 import com.joako601.repopulse.support.IntegrationTest;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -42,6 +45,9 @@ class DraftReleaseIntegrationTest extends IntegrationTest {
 
     @Autowired
     DraftReleaseService draftReleases;
+
+    @Autowired
+    DraftStore drafts;
 
     @BeforeEach
     void repositoryWithOneVersion() {
@@ -180,6 +186,28 @@ class DraftReleaseIntegrationTest extends IntegrationTest {
         assertThat(column("attempts")).isEqualTo(0);
     }
 
+    /**
+     * PostgreSQL chose a plan that claimed both when its statistics were from when there was one update,
+     * and the first one due was also stored first.
+     */
+    @Test
+    void claimsOneUpdateAtATimeWhenTheStatisticsAreOutdated() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Instant leaseUntil = now.plusSeconds(60);
+        drafts.requestUpdate(1, now, now);
+        jdbc.sql("analyze changelog_draft").update();
+        drafts.requestUpdate(2, now, now);
+
+        var first = drafts.claimNext(now, leaseUntil).orElseThrow();
+        assertThat(first.repositoryId()).isEqualTo(1);
+        assertThat(claimedRepositories()).containsExactly(1L);
+
+        var second = drafts.claimNext(now, leaseUntil).orElseThrow();
+        assertThat(second.repositoryId()).isEqualTo(2);
+        assertThat(claimedRepositories()).containsExactlyInAnyOrder(1L, 2L);
+        assertThat(drafts.claimNext(now, leaseUntil)).isEmpty();
+    }
+
     private void merge(int number, String title, String mergeCommit, String base) {
         send("closed", number, title, mergeCommit, base);
     }
@@ -222,6 +250,11 @@ class DraftReleaseIntegrationTest extends IntegrationTest {
     private static String release(long id, String version, String body, boolean draft) {
         return JSON.writeValueAsString(Map.of("id", id, "tag_name", version, "name", version, "body", body,
                 "target_commitish", "c0", "draft", draft, "author", Map.of("type", "Bot")));
+    }
+
+    private List<Long> claimedRepositories() {
+        return jdbc.sql("select repository_id from changelog_draft where locked_until is not null")
+                .query(Long.class).list();
     }
 
     private Object column(String name) {

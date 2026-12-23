@@ -41,17 +41,20 @@ class JdbcDraftStore implements DraftStore {
 
     @Override
     public Optional<Task> claimNext(Instant now, Instant leaseUntil) {
+        // MATERIALIZED picks the row once. As a subquery in FROM, PostgreSQL may run it again for each row
+        // of the table, and SKIP LOCKED then returns a different one each time: several would be claimed.
         return jdbc.sql("""
-                        update changelog_draft d
-                        set locked_until = :leaseUntil, updated_at = now()
-                        from (
+                        with due as materialized (
                             select repository_id
                             from changelog_draft
                             where next_run_at <= :now and (locked_until is null or locked_until <= :now)
                             order by next_run_at, repository_id
                             limit 1
                             for update skip locked
-                        ) due
+                        )
+                        update changelog_draft d
+                        set locked_until = :leaseUntil, updated_at = now()
+                        from due
                         where d.repository_id = due.repository_id
                         returning d.*
                         """)
